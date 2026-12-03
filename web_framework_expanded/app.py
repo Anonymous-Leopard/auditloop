@@ -99,10 +99,12 @@ def index():
         rag_available=rag.available(),  # RAG hook
         rag_default=rag.default_on(),
         notice_text=NOTICE_TEXT,
-        # What the "Load demo" button fills in (a fictional case, generic panel).
+        # What the "Load demo" button fills in: a fictional case, its context
+        # documents and a generic panel.
         demo={
             "scenario": mock_fixtures.SCENARIO,
             "panel": mock_fixtures.DEMO_PANEL,
+            "documents": mock_fixtures.DEMO_DOCUMENTS,
             "reviewer": mock_fixtures.DEMO_REVIEWER,
         },
     )

@@ -17,7 +17,8 @@ This repository and its live site accompany a manuscript under anonymous review.
 
 ### Without an API key: the demo
 On the live site, press **Load demo** at the top of the setup page, then **Start review**.
-- **What it fills in:** a fictional example case, and a panel of three LLM experts and one human expert. It also turns on **Demo mode**.
+- **What it fills in:** a fictional example case, three context documents about it (a policy and contract extract, a model card, interview notes), and a panel of three LLM experts and one human expert with detailed mandates. It also turns on **Demo mode**.
+- **A ready-made example for a live run.** These inputs are detailed enough to run for real: untick Demo mode and add your key.
 - **No model is called and nothing is billed.** The answers are prewritten examples about the fictional case.
 - **Example severities.** At the severity gate, example severities and reasons are filled in for you. Change any of them, save, and carry on through the paths and the manuscript.
 - **Everything else works as in a live run:** every gate, the provenance record and the PDF. The run is marked as a demo.

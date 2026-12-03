@@ -55,7 +55,7 @@
       <p><strong>New here?</strong> Load the demo: a fictional case with prewritten answers. It needs
         no API key and walks you through all three gates.</p>
       <button type="button" class="demo-load" id="load-demo" onclick="loadDemo()"
-        data-tip="Fills in a fictional case, a panel of three LLM experts and one human expert, and turns on Demo mode">Load demo</button>
+        data-tip="Fills in a fictional case with three context documents, a panel of three LLM experts and one human expert, and turns on Demo mode">Load demo</button>
       <span class="demo-loaded" id="demo-loaded" hidden>Demo loaded: press <strong>Start review</strong>.</span>
     </div>
   </div>
@@ -580,8 +580,9 @@
   }
 
   // =========================================================================
-  // Demo: fill in a fictional case and a generic panel, and turn on Demo
-  // mode, so a visitor can try every gate without an API key.
+  // Demo: fill in a fictional case, its context documents and a generic
+  // panel, and turn on Demo mode, so a visitor can try every gate without an
+  // API key. The inputs are detailed enough to use for a live run, too.
   // =========================================================================
   const DEMO = {{ demo | tojson }};
   function loadDemo() {
@@ -589,13 +590,22 @@
     const typed = scenario.value.trim();
     const named = [...document.querySelectorAll('#experts input[name="expert_name"]')]
       .some(input => input.value.trim());
-    if (((typed && typed !== DEMO.scenario.trim()) || named) &&
-        !window.confirm('Replace the scenario and the expert panel you entered with the demo?')) return;
+    const pasted = [...document.querySelectorAll('#context-blocks textarea')]
+      .some(area => area.value.trim());
+    if (((typed && typed !== DEMO.scenario.trim()) || named || pasted) &&
+        !window.confirm('Replace the scenario, documents and expert panel you entered with the demo?')) return;
     scenario.value = DEMO.scenario;
+    document.getElementById('context-blocks').innerHTML = '';
+    DEMO.documents.forEach(doc => addContextBlock(doc));
     document.getElementById('experts').innerHTML = '';
     DEMO.panel.forEach(expert => addExpert(expert.type, expert));
     const reviewer = document.querySelector('input[name="lead_reviewer"]');
     if (!reviewer.value.trim()) reviewer.value = DEMO.reviewer;
+    // Grow the filled-in boxes to show their text (up to a sensible height).
+    document.querySelectorAll('#experts textarea, #context-blocks textarea').forEach(area => {
+      area.style.height = 'auto';
+      area.style.height = Math.min(area.scrollHeight + 4, 340) + 'px';
+    });
     const demoBox = document.getElementById('mock-mode');
     demoBox.checked = true;
     demoBox.dispatchEvent(new Event('change'));  // also disables the key field
@@ -1010,10 +1020,17 @@
     Object.keys(byId).forEach(id => { const el = document.getElementById(id); if (el) io.observe(el); });
   })();
 
-  function addContextBlock() {
+  // Add a pasted-text block; `values` ({category, title, body}) fills it in.
+  function addContextBlock(values = null) {
     const tpl = document.getElementById('context-block-template');
     const list = document.getElementById('context-blocks');
     list.appendChild(tpl.content.cloneNode(true));
+    if (values) {
+      const block = list.lastElementChild;
+      block.querySelector('select[name="context_paste_category"]').value = values.category || 'other';
+      block.querySelector('input[name="context_paste_title"]').value = values.title || '';
+      block.querySelector('textarea[name="context_paste_body"]').value = values.body || '';
+    }
   }
 
   function removeContextBlock(btn) {
