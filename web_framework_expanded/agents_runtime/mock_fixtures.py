@@ -51,7 +51,7 @@ keep using, and if so, on what conditions?
 DEMO_PANEL = [
     {
         "type": "llm",
-        "name": "LLM Expert 1",
+        "name": "Privacy and Data Protection Expert",
         "tool_description": (
             "Assesses privacy and data protection: what personal data is collected, how long it is "
             "kept, who sees it and what it is reused for. Consult on retention, consent, sharing "
@@ -75,7 +75,7 @@ Check in particular:
     },
     {
         "type": "llm",
-        "name": "LLM Expert 2",
+        "name": "Fairness and Accountability Expert",
         "tool_description": (
             "Assesses fairness and accountability: which tenants are disadvantaged by the scores, "
             "whether inputs act as proxies for protected characteristics, and whether tenants can "
@@ -100,7 +100,7 @@ Check in particular:
     },
     {
         "type": "llm",
-        "name": "LLM Expert 3",
+        "name": "Safety and Oversight Expert",
         "tool_description": (
             "Assesses safety, technical robustness and human oversight: missed hazards, error "
             "rates, how the model was validated, and whether caseworkers can meaningfully check "
@@ -121,7 +121,7 @@ Check in particular:
     },
     {
         "type": "human",
-        "name": "Human Expert",
+        "name": "Tenant Representative",
         "tool_description": (
             "A representative of the tenants affected by the system. Consult on how tenants "
             "actually report repairs, what happens after a low score, and whether tenants were "

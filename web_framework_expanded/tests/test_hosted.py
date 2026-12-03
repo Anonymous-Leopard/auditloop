@@ -106,8 +106,8 @@ def main() -> None:
     ok(not any(r.rule.startswith("/presets") for r in app_module.app.url_map.iter_rules()),
        "no /presets routes")
     ok(app_module.app.config.get("MAX_CONTENT_LENGTH") == 25 * 1024 * 1024, "upload cap 25 MB")
-    ok('id="load-demo"' in page and "LLM Expert 1" in page and "Human Expert" in page,
-       "Load demo button with the generic demo panel")
+    ok('id="load-demo"' in page and all(e["name"] in page for e in fx.DEMO_PANEL),
+       "Load demo button with the demo panel")
     ok(all(d["title"] in page for d in fx.DEMO_DOCUMENTS) and len(fx.DEMO_DOCUMENTS) == 3,
        "the demo's three context documents are on the page")
     ok("Demo mode" in page and "Mock mode" not in page, "the checkbox is called Demo mode")
