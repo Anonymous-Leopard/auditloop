@@ -1,0 +1,1024 @@
+{% extends "_base.html" %}
+{% block title %}New review · Auditloop{% endblock %}
+
+{% block sidebar %}
+<div class="side-section">
+  <p class="side-label">Setup</p>
+  <nav class="side-nav" id="side-nav" aria-label="Setup sections">
+    <a href="#section-scenario"><span class="sn">1</span>Scenario</a>
+    <a href="#section-spec"><span class="sn">2</span>Context packet</a>
+    <a href="#section-panel"><span class="sn">3</span>Expert panel <span class="side-count" id="side-panel-count"></span></a>
+    <a href="#section-model"><span class="sn">4</span>Default model</a>
+    <a href="#section-reviewer"><span class="sn">5</span>Reviewer, key &amp; mode</a>
+  </nav>
+</div>
+<div class="side-section">
+  <p class="side-label">How a run proceeds</p>
+  <div class="phase-list">
+    <div class="phase" data-phase="1">
+      <span class="phase-num">1–2</span>
+      <div class="phase-text"><div class="phase-title">Assess</div><div class="phase-sub">expert analysis; flags consolidated</div></div>
+    </div>
+    <div class="phase is-gate" data-phase="2">
+      <span class="phase-num">3</span>
+      <div class="phase-text"><div class="phase-title">Severity</div><div class="phase-sub">reviewer rates each flag, with a reason</div></div>
+    </div>
+    <div class="phase is-gate" data-phase="3">
+      <span class="phase-num">4</span>
+      <div class="phase-text"><div class="phase-title">Paths</div><div class="phase-sub">reviewer curates remediation paths</div></div>
+    </div>
+    <div class="phase is-gate" data-phase="4">
+      <span class="phase-num">5</span>
+      <div class="phase-text"><div class="phase-title">Manuscript</div><div class="phase-sub">reviewer accepts or returns it</div></div>
+    </div>
+  </div>
+</div>
+<div class="side-foot">
+  <button type="submit" form="audit-form" class="primary lg side-start">Start review →</button>
+  <p class="side-note">The run pauses at the severity gate until a reviewer acts.</p>
+</div>
+{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <p class="kicker">New review</p>
+    <h1>Configure an ethics review</h1>
+    <p class="lede">
+      Specify the scenario and the context packet the review may draw on, compose the expert
+      panel, and name the lead reviewer. LLM agents carry out the analysis; each evaluative
+      decision (severity, path selection, acceptance of the recommendations) is reserved for a
+      named reviewer at one of three gates, and every input and decision is written to the
+      run's provenance record.
+    </p>
+    <div class="demo-callout">
+      <p><strong>New here?</strong> Load the demo: a fictional case with prewritten answers. It needs
+        no API key and walks you through all three gates.</p>
+      <button type="button" class="demo-load" id="load-demo" onclick="loadDemo()"
+        data-tip="Fills in a fictional case, a panel of three LLM experts and one human expert, and turns on Demo mode">Load demo</button>
+      <span class="demo-loaded" id="demo-loaded" hidden>Demo loaded: press <strong>Start review</strong>.</span>
+    </div>
+  </div>
+</header>
+
+<form method="POST" action="{{ url_for('create_run') }}" id="audit-form" enctype="multipart/form-data">
+
+  <section class="card section-card accent-indigo" id="section-scenario">
+    <div class="section-head">
+      <span class="step-pill">1</span>
+      <div>
+        <h2>Scenario</h2>
+        <p class="section-sub">The case under review, read in full by every expert. Enter it as text, upload it, or both; uploaded text is appended under a labelled header, and each file is stored with its SHA-256 hash.</p>
+      </div>
+      <span class="info-tip"
+        data-tip="Every expert reads this text through the read_assessment_scenario tool. State the actors, timeline and outcomes specifically.">i</span>
+    </div>
+    <textarea name="scenario" rows="14"
+      placeholder="Paste the scenario under review, or upload it below."></textarea>
+    <label class="file-drop scenario-drop">
+      <input type="file" name="scenario_file" multiple accept=".txt,.md,.markdown,.pdf,.docx" data-file-list="scenario-file-list">
+      <div class="file-drop-inner">
+        <div>
+          <div class="file-drop-title">Scenario file <span class="hint">optional</span></div>
+          <div class="file-drop-hint">Accepts .txt, .md, .pdf or .docx. Extracted text is appended to anything entered above.</div>
+        </div>
+        <div class="file-list" id="scenario-file-list"></div>
+      </div>
+    </label>
+  </section>
+
+  <section class="card section-card accent-teal" id="section-spec">
+    <div class="section-head">
+      <span class="step-pill">2</span>
+      <div>
+        <h2>Context packet <span class="hint">optional</span></h2>
+        <p class="section-sub">
+          Everything the review may draw on beyond the scenario. All agents can list, read and search
+          these documents; the provenance record lists each with its category, length and SHA-256 hash.
+        </p>
+      </div>
+      <span class="info-tip"
+        data-tip="Each document is stored with an id, category, title, filename and character count.">i</span>
+    </div>
+
+    <div class="context-grid">
+      <label class="file-drop context-drop">
+        <input type="file" name="context_system_spec" multiple accept=".md,.txt,.markdown,.json,.csv,.pdf,.docx" data-file-list="context-system-list">
+        <div class="file-drop-inner">
+          <div>
+            <div class="file-drop-title">System specifications</div>
+            <div class="file-drop-hint">technical and operational descriptions of the system</div>
+          </div>
+          <div class="file-list" id="context-system-list"></div>
+        </div>
+      </label>
+
+      <label class="file-drop context-drop">
+        <input type="file" name="context_source_evidence" multiple accept=".md,.txt,.markdown,.json,.csv,.pdf,.docx" data-file-list="context-evidence-list">
+        <div class="file-drop-inner">
+          <div>
+            <div class="file-drop-title">Source evidence</div>
+            <div class="file-drop-hint">studies, reports, findings, extracts</div>
+          </div>
+          <div class="file-list" id="context-evidence-list"></div>
+        </div>
+      </label>
+
+      <label class="file-drop context-drop">
+        <input type="file" name="context_policy_or_framework" multiple accept=".md,.txt,.markdown,.json,.csv,.pdf,.docx" data-file-list="context-policy-list">
+        <div class="file-drop-inner">
+          <div>
+            <div class="file-drop-title">Frameworks and checklists</div>
+            <div class="file-drop-hint">official criteria, policies, standards</div>
+          </div>
+          <div class="file-list" id="context-policy-list"></div>
+        </div>
+      </label>
+
+      <label class="file-drop context-drop">
+        <input type="file" name="context_stakeholder_context" multiple accept=".md,.txt,.markdown,.json,.csv,.pdf,.docx" data-file-list="context-stakeholder-list">
+        <div class="file-drop-inner">
+          <div>
+            <div class="file-drop-title">Stakeholder context</div>
+            <div class="file-drop-hint">roles, interviews, operational notes</div>
+          </div>
+          <div class="file-list" id="context-stakeholder-list"></div>
+        </div>
+      </label>
+
+      <label class="file-drop context-drop">
+        <input type="file" name="context_technical_artifact" multiple accept=".md,.txt,.markdown,.json,.csv,.py,.pdf,.docx" data-file-list="context-technical-list">
+        <div class="file-drop-inner">
+          <div>
+            <div class="file-drop-title">Technical artifacts</div>
+            <div class="file-drop-hint">schemas, configurations, logs, model documentation</div>
+          </div>
+          <div class="file-list" id="context-technical-list"></div>
+        </div>
+      </label>
+
+      <label class="file-drop context-drop">
+        <input type="file" name="context_other" multiple accept=".md,.txt,.markdown,.json,.csv,.pdf,.docx" data-file-list="context-other-list">
+        <div class="file-drop-inner">
+          <div>
+            <div class="file-drop-title">Other</div>
+            <div class="file-drop-hint">any further supporting material</div>
+          </div>
+          <div class="file-list" id="context-other-list"></div>
+        </div>
+      </label>
+    </div>
+
+    <div class="pasted-context-wrap">
+      <div class="row pasted-context-head">
+        <h3>Pasted text</h3>
+        <button type="button" class="ghost" onclick="addContextBlock()">+ Add a text block</button>
+      </div>
+      <div id="context-blocks"></div>
+    </div>
+  </section>
+
+  <section class="card section-card accent-amber" id="section-panel">
+    <div class="section-head">
+      <span class="step-pill">3</span>
+      <div>
+        <h2>Expert panel</h2>
+        <p class="section-sub">
+          The Orchestrator selects whom to consult from each expert's <strong>tool description</strong>.
+          LLM experts run without intervention; a human expert pauses the run until their answer is
+          entered in the browser.
+        </p>
+      </div>
+      <span class="info-tip"
+        data-tip="A human expert's question is phrased by a relay agent; the answer recorded is the human's own.">i</span>
+    </div>
+
+    <!-- Live agent graph ------------------------------------------------- -->
+    <div class="agent-graph-wrap" id="agent-graph-wrap">
+      <div class="agent-graph-label">
+        Panel
+        <span class="hint" id="graph-count">0 experts</span>
+        <span class="agent-graph-legend"><span class="lg-llm">LLM expert</span><span class="lg-human">Human expert</span></span>
+        <span class="graph-zoom" role="group" aria-label="Zoom the panel diagram">
+          <button type="button" data-zoom="out" aria-label="Zoom out" data-tip="Zoom out">&minus;</button>
+          <button type="button" data-zoom="in" aria-label="Zoom in" data-tip="Zoom in">+</button>
+          <button type="button" data-zoom="fit" aria-label="Fit the whole panel"
+            data-tip="Fit the whole panel (or double-click the diagram). Drag to move the view; click an expert to edit it.">Fit</button>
+        </span>
+      </div>
+      <!-- Drawn by updateGraph(): the Orchestrator in the centre, experts around it. -->
+      <svg class="agent-graph" id="agent-graph" preserveAspectRatio="xMidYMid meet" role="img"
+        aria-label="Expert panel: the Orchestrator and the experts it can consult">
+        <g id="graph-edges"></g>
+        <g id="graph-orch" class="g-orch"></g>
+        <g id="graph-nodes"></g>
+      </svg>
+      <div class="agent-graph-empty" id="graph-empty">
+        No experts yet. Add one below or load a preset panel.
+      </div>
+    </div>
+
+    <div id="experts" class="experts-list"></div>
+
+    <div class="panel-controls">
+      <span class="spacer"></span>
+      <button type="button" class="ghost add-llm" onclick="addExpert('llm')"
+        data-tip="Add an LLM domain expert">+ LLM expert</button>
+      <button type="button" class="ghost add-human" onclick="addExpert('human')"
+        data-tip="Add a human domain expert; the run pauses for their answers">+ Human expert</button>
+    </div>
+  </section>
+
+  <section class="card section-card accent-violet" id="section-model">
+    <div class="section-head">
+      <span class="step-pill">4</span>
+      <div>
+        <h2>Default expert model</h2>
+        <p class="section-sub">
+          Applied to each new expert; any expert can be changed individually. Only the reasoning levels
+          the selected model accepts are listed. The pipeline agents (Orchestrator, Path Generation,
+          Recommendations) are fixed at <code>gpt-5</code> with <code>high</code> reasoning.
+        </p>
+      </div>
+      <span class="info-tip"
+        data-tip="gpt-4.1, gpt-4.1-mini and gpt-4o are not reasoning models; no reasoning setting is sent for them.">i</span>
+    </div>
+    <div class="model-grid">
+      <label class="model-field">
+        <span class="model-label">Model</span>
+        <select name="domain_model" id="domain-model">
+          {% for m in model_choices %}<option value="{{ m }}" {% if m==default_model %} selected{% endif %}>{{ m }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="model-field">
+        <span class="model-label">Reasoning</span>
+        <select name="domain_reasoning" id="domain-reasoning">
+          {% for r in model_catalog[default_model].efforts %}<option value="{{ r }}" {% if r==default_reasoning %} selected{% endif %}>{{ r }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="apply-default-row">
+      <button type="button" class="ghost" onclick="applyDefaultToAll()"
+        data-tip="Set every expert on the panel to this model and reasoning level">
+        Apply to all experts
+      </button>
+      <span class="hint" id="apply-default-msg"></span>
+    </div>
+  </section>
+
+  <section class="card section-card accent-amber" id="section-reviewer">
+    <div class="section-head">
+      <span class="step-pill">5</span>
+      <div>
+        <h2>Lead reviewer, API key and run mode</h2>
+        <p class="section-sub">
+          Each gate decision is recorded with the reviewer's name and a timestamp. This name pre-fills
+          every gate; a second reviewer can enter their own name there.
+        </p>
+      </div>
+      <span class="info-tip"
+        data-tip="A provenance record is written for every run; it cannot be disabled.">i</span>
+    </div>
+    <div class="reviewer-grid">
+      <label class="model-field">
+        <span class="model-label">Lead reviewer</span>
+        <input type="text" name="lead_reviewer" required autocomplete="name"
+          placeholder="Full name of the reviewer accountable for the gate decisions">
+      </label>
+    </div>
+    <div class="api-key-field" id="api-key-field" data-server-key="{{ '1' if server_key_available else '' }}">
+      <label class="model-field" for="openai-api-key">
+        <span class="model-label">Your OpenAI API key
+          {% if server_key_available %}<span class="key-need">optional: if left blank, the server's key is used</span>
+          {% else %}<span class="key-need">required for a live run; not needed in demo mode</span>{% endif %}</span>
+        <input type="password" name="openai_api_key" id="openai-api-key" placeholder="sk-…"
+          autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+      <p class="key-note">
+        Used only for this run: held in the server's memory until the run ends (at most
+        {{ key_ttl_hours }} hours), and never written to disk, the logs or the provenance record.
+        Model usage is billed to your OpenAI account. Create a key at
+        <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">platform.openai.com/api-keys</a>.
+      </p>
+      <p class="key-error" id="key-error" hidden></p>
+    </div>
+    <p class="notice-line">{{ notice_text }}</p>
+    <label class="mock-toggle">
+      <input type="checkbox" name="mock_mode" id="mock-mode" value="1" {% if mock_default %}checked{% endif %}>
+      <span><strong>Demo mode</strong> (no API key needed). The agents' answers are prewritten examples
+        about a fictional case, and no AI model is called. Every gate, record and download works as in a
+        live run, and the run is marked as a demo.</span>
+    </label>
+    {% if rag_available %}
+    <label class="mock-toggle rag-toggle">
+      <input type="checkbox" name="rag_mode" id="rag-mode" value="1" {% if rag_default %}checked{% endif %}>
+      <span><strong>Document search (RAG).</strong> Context files are indexed in an OpenAI vector store,
+        and each agent receives a capped search tool that returns short ranked passages instead of whole
+        documents. Every search is logged in the provenance record. In demo mode, or without an API key,
+        a local index is used and nothing is uploaded.</span>
+    </label>
+    {% endif %}
+  </section>
+
+  <div class="form-cta">
+    <p class="hint">The run begins with the panel's analysis and pauses at the severity gate. No later stage proceeds without a reviewer's decision.</p>
+    <button type="submit" class="primary lg">Start review →</button>
+  </div>
+</form>
+
+<!-- Reusable tooltip layer (CSS-positioned at the cursor target) -->
+<div id="tip-layer" role="tooltip"></div>
+
+<template id="llm-template">
+  <div class="expert-row llm">
+    <input type="hidden" name="expert_type" value="llm">
+    <div class="expert-head">
+      <span class="badge llm">LLM</span>
+      <input type="text" name="expert_name" placeholder="Expert name, e.g. Privacy and Data Governance Expert" required>
+      <button type="button" class="remove" onclick="removeExpert(this)" aria-label="Remove expert"
+        data-tip="Remove this expert">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5"
+          stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+    </div>
+    <textarea name="expert_tool_description" rows="2" class="tool-desc"
+      placeholder="Tool description: one line the Orchestrator reads to decide when to consult this expert, e.g. 'Assesses privacy, consent and data-retention risks'"
+      required></textarea>
+    <textarea name="expert_responsibilities" rows="3"
+      placeholder="Responsibilities (system prompt): what this expert examines, and which frameworks it applies"
+      required></textarea>
+    <div class="expert-model-row">
+      <label class="model-field compact">
+        <span class="model-label">Model</span>
+        <select name="expert_model" class="expert-model" onchange="onExpertModelChange(this)"></select>
+      </label>
+      <label class="model-field compact">
+        <span class="model-label">Reasoning</span>
+        <select name="expert_reasoning" class="expert-reasoning"></select>
+      </label>
+    </div>
+    <input type="hidden" name="expert_role" value="">
+  </div>
+</template>
+
+<template id="human-template">
+  <div class="expert-row human">
+    <input type="hidden" name="expert_type" value="human">
+    <div class="expert-head">
+      <span class="badge human">Human</span>
+      <input type="text" name="expert_name" placeholder="Human expert's name or role title" required>
+      <button type="button" class="remove" onclick="removeExpert(this)" aria-label="Remove expert"
+        data-tip="Remove this expert">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5"
+          stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18" />
+          <line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+    </div>
+    <textarea name="expert_tool_description" rows="2" class="tool-desc"
+      placeholder="Tool description: one line the Orchestrator reads to decide when to consult this person, e.g. 'Practitioner; consult on how the process works in practice'"
+      required></textarea>
+    <textarea name="expert_role" rows="3"
+      placeholder="Role and background (system prompt for the relay agent): who this person is, and what expertise they bring"
+      required></textarea>
+    <div class="expert-model-row">
+      <label class="model-field compact">
+        <span class="model-label">Relay model</span>
+        <select name="expert_model" class="expert-model" onchange="onExpertModelChange(this)"></select>
+      </label>
+      <label class="model-field compact">
+        <span class="model-label">Reasoning</span>
+        <select name="expert_reasoning" class="expert-reasoning"></select>
+      </label>
+    </div>
+    <input type="hidden" name="expert_responsibilities" value="">
+  </div>
+</template>
+<template id="context-block-template">
+  <div class="context-block">
+    <div class="row">
+      <label class="model-field context-category-field">
+        <span class="model-label">Category</span>
+        <select name="context_paste_category">
+          <option value="system_spec">System spec</option>
+          <option value="source_evidence">Source evidence</option>
+          <option value="policy_or_framework">Framework / checklist</option>
+          <option value="stakeholder_context">Stakeholder context</option>
+          <option value="technical_artifact">Technical artifact</option>
+          <option value="other" selected>Other</option>
+        </select>
+      </label>
+      <label class="model-field context-title-field">
+        <span class="model-label">Title</span>
+        <input type="text" name="context_paste_title" placeholder="Short title for this context block">
+      </label>
+      <button type="button" class="remove" onclick="removeContextBlock(this)" aria-label="Remove context block">×</button>
+    </div>
+    <textarea name="context_paste_body" rows="6" placeholder="Paste supporting context, source excerpts, framework criteria, stakeholder notes, or technical details..."></textarea>
+  </div>
+</template>
+
+{% endblock %}
+
+
+{% block scripts %}
+<script>
+  // =========================================================================
+  // Tooltip layer — show on hover/focus of anything with [data-tip].
+  // =========================================================================
+  const tipLayer = document.getElementById('tip-layer');
+  function showTip(target) {
+    const text = target.getAttribute('data-tip');
+    if (!text) return;
+    tipLayer.textContent = text;
+    tipLayer.classList.add('visible');
+    const r = target.getBoundingClientRect();
+    const tipW = tipLayer.offsetWidth;
+    let left = r.left + (r.width / 2) - (tipW / 2);
+    left = Math.max(8, Math.min(left, window.innerWidth - tipW - 8));
+    let top = r.bottom + 8 + window.scrollY;
+    // If tip would overflow the viewport bottom, flip above the element.
+    if (r.bottom + tipLayer.offsetHeight + 16 > window.innerHeight) {
+      top = r.top + window.scrollY - tipLayer.offsetHeight - 8;
+    }
+    tipLayer.style.left = left + 'px';
+    tipLayer.style.top = top + 'px';
+  }
+  function hideTip() { tipLayer.classList.remove('visible'); }
+  document.addEventListener('mouseover', e => {
+    const t = e.target.closest('[data-tip]');
+    if (t) showTip(t);
+  });
+  document.addEventListener('mouseout', e => {
+    const t = e.target.closest('[data-tip]');
+    if (t) hideTip();
+  });
+  document.addEventListener('focusin', e => {
+    const t = e.target.closest('[data-tip]');
+    if (t) showTip(t);
+  });
+  document.addEventListener('focusout', hideTip);
+
+  // =========================================================================
+  // Model / reasoning pairs (catalog from config.MODEL_CATALOG)
+  // =========================================================================
+  const MODEL_CATALOG = {{ model_catalog|tojson }};
+  const NO_REASONING_LABEL = 'n/a (not a reasoning model)';
+
+  function fillModelSelect(sel, chosen) {
+    sel.innerHTML = '';
+    Object.keys(MODEL_CATALOG).forEach(m => {
+      const o = document.createElement('option');
+      o.value = m; o.textContent = m;
+      if (m === chosen) o.selected = true;
+      sel.appendChild(o);
+    });
+  }
+  // Rebuild a Reasoning select for `model`. Never disabled: a disabled select
+  // is not submitted, which would misalign the per-row form lists.
+  function fillReasoning(sel, model, preferred) {
+    const entry = MODEL_CATALOG[model] || { efforts: [], default: null };
+    sel.innerHTML = '';
+    if (!entry.efforts.length) {
+      const o = document.createElement('option');
+      o.value = ''; o.textContent = NO_REASONING_LABEL;
+      sel.appendChild(o);
+      sel.classList.add('no-reasoning');
+      return;
+    }
+    sel.classList.remove('no-reasoning');
+    const pick = entry.efforts.includes(preferred) ? preferred : entry.default;
+    entry.efforts.forEach(e => {
+      const o = document.createElement('option');
+      o.value = e; o.textContent = e;
+      if (e === pick) o.selected = true;
+      sel.appendChild(o);
+    });
+  }
+  function defaultPair() {
+    return {
+      model: document.getElementById('domain-model').value,
+      effort: document.getElementById('domain-reasoning').value,
+    };
+  }
+  function setRowPair(row, model, effort) {
+    const ms = row.querySelector('select.expert-model');
+    const rs = row.querySelector('select.expert-reasoning');
+    if (!ms || !rs) return;
+    fillModelSelect(ms, model);
+    fillReasoning(rs, ms.value, effort);
+  }
+  function onExpertModelChange(sel) {
+    const rs = sel.closest('.expert-model-row').querySelector('select.expert-reasoning');
+    fillReasoning(rs, sel.value, rs.value);
+  }
+  function applyDefaultToAll() {
+    const d = defaultPair();
+    const rows = document.querySelectorAll('#experts .expert-row');
+    rows.forEach(r => setRowPair(r, d.model, d.effort));
+    const msg = document.getElementById('apply-default-msg');
+    msg.textContent = rows.length
+      ? `Set ${rows.length} expert(s) to ${d.model} / ${d.effort || 'no reasoning'}.`
+      : 'No experts yet.';
+    updateGraph();
+  }
+  (function initDefaultPair() {
+    const ms = document.getElementById('domain-model');
+    const rs = document.getElementById('domain-reasoning');
+    fillReasoning(rs, ms.value, rs.value);
+    ms.addEventListener('change', () => {
+      fillReasoning(rs, ms.value, rs.value);
+      document.getElementById('apply-default-msg').textContent = '';
+    });
+  })();
+
+  // =========================================================================
+  // Expert rows
+  // =========================================================================
+  function addExpert(kind, values = null) {
+    const tpl = document.getElementById(kind + '-template');
+    const list = document.getElementById('experts');
+    list.appendChild(tpl.content.cloneNode(true));
+    const row = list.lastElementChild;
+    const d = defaultPair();
+    setRowPair(row, (values && values.model) || d.model,
+      (values && values.model) ? values.reasoning_effort : d.effort);
+    if (values) {
+      row.querySelector('input[name="expert_name"]').value = values.name || '';
+      row.querySelector('textarea[name="expert_tool_description"]').value =
+        values.tool_description || '';
+      if (kind === 'llm') {
+        row.querySelector('textarea[name="expert_responsibilities"]').value =
+          values.responsibilities || '';
+      } else {
+        row.querySelector('textarea[name="expert_role"]').value = values.role || '';
+      }
+    }
+    row.style.opacity = '0';
+    row.style.transform = 'translateY(-4px)';
+    requestAnimationFrame(() => {
+      row.style.transition = 'opacity 0.18s, transform 0.18s';
+      row.style.opacity = '1'; row.style.transform = 'translateY(0)';
+    });
+    // Redraw the graph as the user types a name or changes the model
+    row.querySelector('input[name="expert_name"]').addEventListener('input', updateGraph);
+    row.querySelectorAll('select').forEach(s => s.addEventListener('change', updateGraph));
+    updateGraph();
+    return row;
+  }
+  function removeExpert(btn) {
+    const row = btn.closest('.expert-row');
+    row.style.transition = 'opacity 0.15s, transform 0.15s';
+    row.style.opacity = '0';
+    row.style.transform = 'translateX(-12px)';
+    setTimeout(() => { row.remove(); updateGraph(); }, 160);
+  }
+
+  // =========================================================================
+  // Demo: fill in a fictional case and a generic panel, and turn on Demo
+  // mode, so a visitor can try every gate without an API key.
+  // =========================================================================
+  const DEMO = {{ demo | tojson }};
+  function loadDemo() {
+    const scenario = document.querySelector('textarea[name="scenario"]');
+    const typed = scenario.value.trim();
+    const named = [...document.querySelectorAll('#experts input[name="expert_name"]')]
+      .some(input => input.value.trim());
+    if (((typed && typed !== DEMO.scenario.trim()) || named) &&
+        !window.confirm('Replace the scenario and the expert panel you entered with the demo?')) return;
+    scenario.value = DEMO.scenario;
+    document.getElementById('experts').innerHTML = '';
+    DEMO.panel.forEach(expert => addExpert(expert.type, expert));
+    const reviewer = document.querySelector('input[name="lead_reviewer"]');
+    if (!reviewer.value.trim()) reviewer.value = DEMO.reviewer;
+    const demoBox = document.getElementById('mock-mode');
+    demoBox.checked = true;
+    demoBox.dispatchEvent(new Event('change'));  // also disables the key field
+    document.getElementById('demo-loaded').hidden = false;
+    document.getElementById('section-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // =========================================================================
+  // Live agent graph
+  //
+  // The Orchestrator sits in the centre and the experts are placed around it
+  // on an ellipse, each label pointing outward (right-hand nodes label to the
+  // right, left-hand nodes to the left), so labels never sit on an edge.
+  // The ellipse is sized from the panel (more experts: taller, and wider
+  // while the width allows) and grown until no node or label overlaps; the
+  // SVG then takes the height the layout needs, at 1:1 scale where it fits.
+  // Zoom buttons, drag-to-pan and double-click-to-fit handle huge panels.
+  // Colours come from CSS: LLM experts blue, human experts green.
+  // =========================================================================
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const graphSvg = document.getElementById('agent-graph');
+  const nodesG = document.getElementById('graph-nodes');
+  const edgesG = document.getElementById('graph-edges');
+  const orchG = document.getElementById('graph-orch');
+  const graphEmpty = document.getElementById('graph-empty');
+  const graphCount = document.getElementById('graph-count');
+
+  const GEO = {
+    R: 20,            // expert node radius
+    OW: 156, OH: 52,  // Orchestrator box
+    LINE: 15,         // name line height
+    SUB: 14,          // model line height
+    LABEL_W: 132,     // a name wraps to at most two lines of this width
+    PAD: 22,          // space around the drawing
+    GAP: 6,           // minimum gap between any two nodes or labels
+    MIN_H: 210, MAX_H: 900,
+  };
+  const ORCH_BOX = { x: -GEO.OW / 2, y: -GEO.OH / 2, w: GEO.OW, h: GEO.OH };
+  const NAME_FONT = '12.5px "Source Serif 4", Georgia, serif';
+  const SUB_FONT = 'italic 11px "Source Serif 4", Georgia, serif';
+  const measureCtx = document.createElement('canvas').getContext('2d');
+  const view = { fit: null, zoom: 1, cx: 0, cy: 0, n: -1 };
+  let drag = null;
+  let suppressClick = false;
+
+  function textWidth(s, font) { measureCtx.font = font; return measureCtx.measureText(s).width; }
+
+  // Greedy word wrap to `maxLines` lines of `maxW` px; an ellipsis marks a cut.
+  function wrapLabel(name, maxW, maxLines) {
+    const lines = [];
+    let cur = '';
+    name.split(/\s+/).filter(Boolean).forEach(w => {
+      const test = cur ? cur + ' ' + w : w;
+      if (!cur || textWidth(test, NAME_FONT) <= maxW) cur = test;
+      else { lines.push(cur); cur = w; }
+    });
+    if (cur) lines.push(cur);
+    const clipped = lines.length > maxLines;
+    const kept = lines.slice(0, maxLines);
+    return kept.map((line, i) => {
+      const cut = clipped && i === kept.length - 1;
+      if (!cut && textWidth(line, NAME_FONT) <= maxW) return line;
+      let s = line;
+      while (s.length > 1 && textWidth(s + '…', NAME_FONT) > maxW) s = s.slice(0, -1);
+      return s.trimEnd() + '…';
+    });
+  }
+
+  // Two initials, skipping small words: "Privacy & Data Governance" -> "PD".
+  const SMALL_WORDS = new Set(['and', 'of', 'the', 'for', 'to', 'in', 'on', 'a', 'an']);
+  function initials(name, fallback) {
+    const words = name.split(/[\s\-/]+/)
+      .filter(w => /^[\p{L}\p{N}]/u.test(w) && !SMALL_WORDS.has(w.toLowerCase()));
+    if (!words.length) return fallback;
+    return (words[0][0] + (words[1] ? words[1][0] : '')).toUpperCase();
+  }
+
+  function readPanel() {
+    return [...document.querySelectorAll('#experts .expert-row')].map(row => {
+      const human = row.classList.contains('human');
+      const raw = row.querySelector('input[name="expert_name"]').value.trim();
+      const name = raw || (human ? 'Human expert' : 'LLM expert');
+      const ms = row.querySelector('select.expert-model');
+      const rs = row.querySelector('select.expert-reasoning');
+      const model = ms ? ms.value : '';
+      const effort = rs ? rs.value : '';
+      const sub = human ? 'human expert' : (model ? model + (effort ? ', ' + effort : '') : 'LLM expert');
+      const lines = wrapLabel(name, GEO.LABEL_W, 2);
+      const w = Math.max(textWidth(sub, SUB_FONT), ...lines.map(l => textWidth(l, NAME_FONT)));
+      return {
+        row, human, name, sub, lines, unnamed: !raw,
+        init: initials(name, human ? 'H' : 'L'),
+        w: Math.ceil(w), h: lines.length * GEO.LINE + GEO.SUB,
+      };
+    });
+  }
+
+  // Place the experts on the ellipse (rx, ry), clockwise: the first half
+  // down the right-hand side, the rest up the left. On each side the nodes
+  // are spaced evenly in height (not in angle), because labels sit beside
+  // their node and need vertical room; near the top and bottom the arc then
+  // spreads them sideways instead of stacking them.
+  function placeNodes(items, rx, ry) {
+    const n = items.length;
+    const right = Math.ceil(n / 2);
+    return items.map((it, i) => {
+      const onRight = i < right;
+      const m = onRight ? right : n - right;   // nodes on this side
+      const k = onRight ? i : n - 1 - i;       // position from the top
+      const y = ry * ((2 * k + 1) / m - 1);
+      const x = (onRight ? 1 : -1) * rx * Math.sqrt(Math.max(0, 1 - (y / ry) ** 2));
+      const anchor = onRight ? 'start' : 'end';
+      const lx = x + (onRight ? 1 : -1) * (GEO.R + 9);
+      const label = { x: onRight ? lx : lx - it.w, y: y - it.h / 2, w: it.w, h: it.h };
+      const circle = { x: x - GEO.R, y: y - GEO.R, w: 2 * GEO.R, h: 2 * GEO.R };
+      return { it, x, y, anchor, lx, label, circle };
+    });
+  }
+
+  function overlap(a, b, m) {
+    return a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
+  }
+  function crowded(nodes) {
+    const boxes = [{ b: ORCH_BOX, owner: -1 }];
+    nodes.forEach((p, i) => boxes.push({ b: p.circle, owner: i }, { b: p.label, owner: i }));
+    for (let a = 0; a < boxes.length; a++) {
+      for (let b = a + 1; b < boxes.length; b++) {
+        if (boxes[a].owner !== boxes[b].owner && overlap(boxes[a].b, boxes[b].b, GEO.GAP)) return true;
+      }
+    }
+    return false;
+  }
+  function bounds(nodes) {
+    let x0 = ORCH_BOX.x, y0 = ORCH_BOX.y, x1 = x0 + ORCH_BOX.w, y1 = y0 + ORCH_BOX.h;
+    nodes.forEach(p => [p.circle, p.label].forEach(b => {
+      x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
+      x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+    }));
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
+  // Size the ellipse: tall enough for one label row per node on the busier
+  // side, as wide as the space allows (labels included) up to a pleasant
+  // proportion; then grow it until nothing overlaps (taller if the width
+  // has run out; the page scrolls).
+  function layoutPanel(items, budgetW) {
+    const perSide = Math.ceil(items.length / 2);
+    const rowH = Math.max(2 * GEO.R, ...items.map(it => it.h)) + 2 * GEO.GAP + 4;
+    const labelW = Math.max(0, ...items.map(it => it.w));
+    const rxMax = Math.max(GEO.OW / 2 + GEO.R + 40, budgetW / 2 - GEO.PAD - GEO.R - 9 - labelW);
+    const rxMin = Math.min(GEO.OW / 2 + GEO.R + 100, rxMax);  // room for the links in small panels
+    let ry = Math.max(110, perSide * rowH / 2);
+    let rx = Math.min(Math.max(rxMin, ry * 1.25), rxMax);
+    let nodes = placeNodes(items, rx, ry);
+    for (let k = 0; k < 140 && crowded(nodes); k++) {
+      if (rx * 1.05 <= rxMax) rx *= 1.05;
+      ry *= 1.05;
+      nodes = placeNodes(items, rx, ry);
+    }
+    return nodes;
+  }
+
+  function svgEl(tag, attrs, parent) {
+    const el = document.createElementNS(SVGNS, tag);
+    Object.entries(attrs || {}).forEach(([k, v]) => el.setAttribute(k, v));
+    if (parent) parent.appendChild(el);
+    return el;
+  }
+
+  // Edge from the Orchestrator box's border to the node's circle.
+  function edgeEnds(p) {
+    const len = Math.hypot(p.x, p.y) || 1;
+    const dx = p.x / len, dy = p.y / len;
+    const t = Math.min((GEO.OW / 2) / (Math.abs(dx) || 1e-9), (GEO.OH / 2) / (Math.abs(dy) || 1e-9));
+    return {
+      x1: (dx * (t + 3)).toFixed(1), y1: (dy * (t + 3)).toFixed(1),
+      x2: (p.x - dx * (GEO.R + 3)).toFixed(1), y2: (p.y - dy * (GEO.R + 3)).toFixed(1),
+    };
+  }
+
+  function drawGraph(nodes) {
+    edgesG.replaceChildren(); nodesG.replaceChildren(); orchG.replaceChildren();
+
+    svgEl('title', {}, orchG).textContent =
+      'Orchestrator · gpt-5, high reasoning (fixed). It decides which experts to consult.';
+    svgEl('rect', { x: ORCH_BOX.x, y: ORCH_BOX.y, width: GEO.OW, height: GEO.OH, rx: 10 }, orchG);
+    svgEl('text', { y: -3, 'text-anchor': 'middle', class: 'g-orch-title' }, orchG).textContent = 'Orchestrator';
+    svgEl('text', { y: 14, 'text-anchor': 'middle', class: 'g-orch-sub' }, orchG).textContent = 'gpt-5, high';
+
+    nodes.forEach(p => {
+      const it = p.it;
+      const kind = it.human ? 'human' : 'llm';
+      const edge = svgEl('line', Object.assign({ class: 'g-edge ' + kind }, edgeEnds(p)), edgesG);
+
+      const g = svgEl('g', {
+        class: 'g-node ' + kind + (it.unnamed ? ' unnamed' : ''),
+        transform: `translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)})`,
+        tabindex: '0', role: 'button',
+        'aria-label': `${it.name}, ${it.sub}. Edit this expert.`,
+      }, nodesG);
+      svgEl('title', {}, g).textContent = `${it.name} · ${it.sub}\nClick to edit this expert`;
+      svgEl('circle', { r: GEO.R }, g);
+      svgEl('text', { y: 4.5, 'text-anchor': 'middle', class: 'g-initial' }, g).textContent = it.init;
+
+      const label = svgEl('text', { 'text-anchor': p.anchor }, g);
+      const lx = (p.lx - p.x).toFixed(1);
+      const top = p.label.y - p.y;
+      it.lines.forEach((line, k) => {
+        svgEl('tspan', { x: lx, y: (top + 11.5 + k * GEO.LINE).toFixed(1), class: 'g-name' }, label)
+          .textContent = line;
+      });
+      svgEl('tspan', { x: lx, y: (top + 11 + it.lines.length * GEO.LINE).toFixed(1), class: 'g-sub' }, label)
+        .textContent = it.sub;
+
+      const hot = on => () => edge.classList.toggle('hot', on);
+      g.addEventListener('mouseenter', hot(true));
+      g.addEventListener('mouseleave', hot(false));
+      g.addEventListener('focus', hot(true));
+      g.addEventListener('blur', hot(false));
+      g.addEventListener('click', () => { if (!suppressClick) focusExpert(it.row); });
+      g.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); focusExpert(it.row); }
+      });
+    });
+  }
+
+  function focusExpert(row) {
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const input = row.querySelector('input[name="expert_name"]');
+    if (input) input.focus({ preventScroll: true });
+    row.classList.remove('flash');
+    void row.offsetWidth;  // restart the highlight animation
+    row.classList.add('flash');
+    setTimeout(() => row.classList.remove('flash'), 1400);
+  }
+
+  function applyView() {
+    const f = view.fit;
+    if (!f) return;
+    const w = f.w / view.zoom, h = f.h / view.zoom;
+    graphSvg.setAttribute('viewBox',
+      `${(view.cx - w / 2).toFixed(1)} ${(view.cy - h / 2).toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`);
+    graphSvg.classList.toggle('moved', view.zoom !== 1 || view.cx !== f.cx || view.cy !== f.cy);
+  }
+  function fitView() {
+    if (!view.fit) return;
+    view.zoom = 1; view.cx = view.fit.cx; view.cy = view.fit.cy;
+    applyView();
+  }
+  function zoomBy(f) {
+    view.zoom = Math.min(4, Math.max(0.5, view.zoom * f));
+    applyView();
+  }
+
+  function updateGraph() {
+    const items = readPanel();
+    const n = items.length;
+    graphCount.textContent = n + ' expert' + (n === 1 ? '' : 's');
+    const humans = items.filter(it => it.human).length;
+    const sideCount = document.getElementById('side-panel-count');
+    sideCount.textContent = n ? String(n) : '';
+    sideCount.title = `${n - humans} LLM · ${humans} human`;
+    graphEmpty.style.display = n === 0 ? '' : 'none';
+
+    const budgetW = graphSvg.clientWidth || 760;
+    const nodes = layoutPanel(items, budgetW);
+    drawGraph(nodes);
+
+    // Fit: full available width at 1:1 when the drawing fits, scaled down
+    // only when it is wider than the space; the height follows the layout.
+    const bb = bounds(nodes);
+    const w = Math.max(bb.w + 2 * GEO.PAD, budgetW);
+    const h = Math.max(bb.h + 2 * GEO.PAD, GEO.MIN_H);
+    view.fit = { w, h, cx: bb.x + bb.w / 2, cy: bb.y + bb.h / 2 };
+    graphSvg.style.height = Math.min(GEO.MAX_H, Math.round(h * Math.min(1, budgetW / w))) + 'px';
+    if (n !== view.n) { view.n = n; fitView(); }  // a new panel shape: show all of it
+    else applyView();                              // same panel: keep the user's zoom
+  }
+
+  // Zoom buttons, double-click to fit, drag to pan.
+  document.querySelectorAll('.graph-zoom [data-zoom]').forEach(btn => btn.addEventListener('click', () => {
+    const z = btn.dataset.zoom;
+    if (z === 'in') zoomBy(1.25); else if (z === 'out') zoomBy(1 / 1.25); else fitView();
+  }));
+  graphSvg.addEventListener('dblclick', ev => { if (!ev.target.closest('.g-node')) fitView(); });
+  graphSvg.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0) return;
+    drag = { x: ev.clientX, y: ev.clientY, cx: view.cx, cy: view.cy, moved: false };
+  });
+  window.addEventListener('pointermove', ev => {
+    if (!drag) return;
+    const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    drag.moved = true;
+    graphSvg.classList.add('dragging');
+    const vb = graphSvg.viewBox.baseVal;
+    const k = Math.min(graphSvg.clientWidth / vb.width, graphSvg.clientHeight / vb.height);
+    view.cx = drag.cx - dx / k;
+    view.cy = drag.cy - dy / k;
+    applyView();
+  });
+  window.addEventListener('pointerup', () => {
+    if (drag && drag.moved) { suppressClick = true; setTimeout(() => { suppressClick = false; }, 0); }
+    drag = null;
+    graphSvg.classList.remove('dragging');
+  });
+
+  // Re-measure when the width changes or the web font arrives.
+  let graphResizeTimer;
+  window.addEventListener('resize', () => {
+    clearTimeout(graphResizeTimer);
+    graphResizeTimer = setTimeout(() => { view.n = -1; updateGraph(); }, 150);
+  });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { view.n = -1; updateGraph(); });
+  (function bootstrapExpertPanel() {
+    addExpert('llm');
+  })();
+
+  // =========================================================================
+  // Context file chips + pasted context blocks
+  // =========================================================================
+  function renderFileChips(input) {
+    const targetId = input.dataset.fileList;
+    const fileList = targetId ? document.getElementById(targetId) : null;
+    if (!fileList) return;
+    fileList.innerHTML = '';
+    if (!input.files || !input.files.length) return;
+    Array.from(input.files).forEach(f => {
+      const chip = document.createElement('span');
+      chip.className = 'file-chip';
+      chip.textContent = f.name;
+      fileList.appendChild(chip);
+    });
+  }
+
+  // OpenAI API key: not used (and not sent) in demo mode; required for a live
+  // run unless the server has its own key.
+  const keyInput = document.getElementById('openai-api-key');
+  const keyField = document.getElementById('api-key-field');
+  const keyError = document.getElementById('key-error');
+  const mockBox = document.getElementById('mock-mode');
+  function syncKeyField() {
+    const mock = mockBox.checked;
+    keyInput.disabled = mock;  // a disabled field is not submitted
+    keyField.classList.toggle('is-off', mock);
+    if (mock) keyError.hidden = true;
+  }
+  mockBox.addEventListener('change', syncKeyField);
+  keyInput.addEventListener('input', () => { keyError.hidden = true; keyInput.classList.remove('invalid'); });
+  syncKeyField();
+
+  // Before submitting: the scenario may be typed, uploaded or both, but not
+  // missing; and a live run needs a key unless the server has one.
+  document.getElementById('audit-form').addEventListener('submit', e => {
+    const text = document.querySelector('textarea[name="scenario"]').value.trim();
+    const files = document.querySelector('input[name="scenario_file"]').files.length;
+    if (!text && !files) {
+      e.preventDefault();
+      window.alert('Give the scenario as text or upload a scenario file.');
+      return;
+    }
+    if (!mockBox.checked && !keyField.dataset.serverKey && !keyInput.value.trim()) {
+      e.preventDefault();
+      keyError.textContent = 'Enter your OpenAI API key to start a live run, or tick Demo mode below to try the workflow without one.';
+      keyError.hidden = false;
+      keyInput.classList.add('invalid');
+      keyField.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      keyInput.focus({ preventScroll: true });
+    }
+  });
+
+  document.querySelectorAll('input[type="file"][data-file-list]').forEach(input => {
+    const drop = input.closest('.file-drop');
+    input.addEventListener('change', () => renderFileChips(input));
+    if (!drop) return;
+    ['dragenter', 'dragover'].forEach(ev =>
+      drop.addEventListener(ev, e => {
+        e.preventDefault();
+        e.stopPropagation();
+        drop.classList.add('drag-over');
+      })
+    );
+    drop.addEventListener('dragleave', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      drop.classList.remove('drag-over');
+    });
+    drop.addEventListener('drop', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      drop.classList.remove('drag-over');
+      const dt = e.dataTransfer;
+      if (!dt || !dt.files || !dt.files.length) return;
+      const dataTransfer = new DataTransfer();
+      Array.from(dt.files).forEach(f => dataTransfer.items.add(f));
+      input.files = dataTransfer.files;
+      renderFileChips(input);
+    });
+  });
+
+  // Sidebar: highlight the section in view
+  (function sectionSpy() {
+    const links = [...document.querySelectorAll('#side-nav a')];
+    const byId = Object.fromEntries(links.map(a => [a.getAttribute('href').slice(1), a]));
+    const seen = new Map();
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(e => seen.set(e.target.id, e.isIntersecting ? e.intersectionRatio : 0));
+      let best = null, bestRatio = 0;
+      seen.forEach((r, id) => { if (r > bestRatio) { best = id; bestRatio = r; } });
+      links.forEach(a => a.classList.toggle('active', byId[best] === a));
+    }, { threshold: [0, 0.15, 0.4, 0.7, 1], rootMargin: '-10% 0px -40% 0px' });
+    Object.keys(byId).forEach(id => { const el = document.getElementById(id); if (el) io.observe(el); });
+  })();
+
+  function addContextBlock() {
+    const tpl = document.getElementById('context-block-template');
+    const list = document.getElementById('context-blocks');
+    list.appendChild(tpl.content.cloneNode(true));
+  }
+
+  function removeContextBlock(btn) {
+    const block = btn.closest('.context-block');
+    if (block) block.remove();
+  }
+</script>
+{% endblock %}

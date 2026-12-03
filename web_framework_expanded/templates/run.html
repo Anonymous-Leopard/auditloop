@@ -1,0 +1,1081 @@
+{% extends "_base.html" %}
+{% block title %}Run {{ run_id }} · Auditloop{% endblock %}
+
+{% block sidebar %}
+<div class="side-section">
+  <p class="side-label">Run</p>
+  <div class="side-run-id"><code>{{ run_id }}</code><span id="state-badge" class="badge state-queued">queued</span></div>
+  {% if mock %}<span class="mock-badge">Demo run</span>{% endif %}
+  <p class="side-meta"><span>Lead reviewer</span> {{ lead_reviewer }}</p>
+</div>
+<div class="side-section">
+  <p class="side-label">Stages</p>
+  <nav class="phase-list" id="phase-tracker" aria-label="Stages">
+    <a class="phase" data-phase="1" href="#log-card">
+      <span class="phase-num">1–2</span>
+      <span class="phase-text"><span class="phase-title">Assess</span><span class="phase-sub">expert analysis</span></span>
+    </a>
+    <a class="phase is-gate" data-phase="2" href="#result-panel">
+      <span class="phase-num">3</span>
+      <span class="phase-text"><span class="phase-title">Severity</span><span class="phase-sub">rate each flag</span></span>
+    </a>
+    <a class="phase is-gate" data-phase="3" href="#paths-panel">
+      <span class="phase-num">4</span>
+      <span class="phase-text"><span class="phase-title">Paths</span><span class="phase-sub">curate remediation paths</span></span>
+    </a>
+    <a class="phase is-gate" data-phase="4" href="#recs-panel">
+      <span class="phase-num">5</span>
+      <span class="phase-text"><span class="phase-title">Manuscript</span><span class="phase-sub">accept or return</span></span>
+    </a>
+  </nav>
+</div>
+<div class="side-foot" id="provenance-card" style="display:none">
+  <p class="side-label">Provenance record <span class="side-status" id="prov-status"></span></p>
+  <div class="side-links">
+    <a href="/run/{{ run_id }}/provenance.json" data-tip="The complete machine-readable record: panel, setup, model snapshots, every decision with reviewer and time, gate statistics and all outputs">provenance.json <span>↓</span></a>
+    <a href="/run/{{ run_id }}/report.pdf" data-tip="The same record rendered as a PDF report">report.pdf <span>↓</span></a>
+  </div>
+  <p class="side-note">{{ notice_text }}</p>
+</div>
+{% endblock %}
+
+{% block content %}
+{% if mock %}
+<div class="mock-banner" id="mock-banner">
+  <span class="mock-badge">Demo run</span>
+  The answers are prewritten examples about a fictional case, and no AI model is called. Gates,
+  records and downloads work as in a live run.
+</div>
+{% endif %}
+
+<section class="card collapsible section-card accent-indigo" id="scenario-card">
+  <details>
+    <summary class="collapsible-summary">
+      <span class="summary-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      </span>
+      <h2>Scenario</h2>
+      <span class="chev" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </span>
+    </summary>
+    <pre class="scenario collapsible-body">{{ scenario }}</pre>
+  </details>
+</section>
+
+<section class="card highlighted" id="human-panel" style="display:none">
+  <p class="stage-label"><b>Run paused</b> · waiting for a human expert</p>
+  <h2>A question for <span id="human-expert"></span></h2>
+  <p class="hint">Role: <em id="human-role"></em></p>
+  <p class="hint subtle">The question was phrased by a relay agent. The answer is recorded verbatim as the expert's assessment.</p>
+  <pre id="human-question"></pre>
+  <textarea id="human-answer" rows="6" placeholder="The domain expert's answer"></textarea>
+  <div class="row" style="margin-top:10px">
+    <button type="button" class="primary" onclick="submitHumanAnswer()">Submit answer</button>
+    <span id="human-feedback" class="hint"></span>
+  </div>
+</section>
+
+<section class="card collapsible section-card accent-teal" id="log-card">
+  <details open>
+    <summary class="collapsible-summary">
+      <span class="summary-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+      </span>
+      <h2>Live log</h2>
+      <span class="chev" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </span>
+    </summary>
+    <pre id="logs" class="collapsible-body"></pre>
+  </details>
+</section>
+
+<section class="card gate-card" id="result-panel" style="display:none">
+  <p class="stage-label">Stage 3 · <b>Severity gate</b></p>
+  <h2>Ethical flags</h2>
+  <p id="result-summary" class="section-sub"></p>
+  <div id="orch-synthesis-extra" class="orch-synthesis" style="display:none"></div>
+  <div id="expert-failures" class="expert-failures" style="display:none"></div>
+  <p class="hint">Assign each flag a severity <strong>and a written reason</strong> (at least {{ min_reason_chars }} characters), then save. Path generation is blocked until every flag has both; severities are locked once it starts.</p>
+  {% if mock %}<p class="demo-tip">Demo: example severities and reasons are filled in for you. Change any of them, then press <strong>Save severities</strong> and <strong>Generate remediation paths</strong>.</p>{% endif %}
+  <div class="reviewer-inline">
+    <label for="severity-reviewer">Reviewing as</label>
+    <input type="text" id="severity-reviewer" class="reviewer-name" value="{{ lead_reviewer }}" placeholder="Reviewer name">
+  </div>
+  <div id="flags"></div>
+  <div class="card-inset add-flag" id="add-flag-wrap">
+    <button type="button" class="secondary" id="add-flag-toggle" onclick="toggleAddFlag()"
+            data-tip="Enter a concern no agent raised. It is rated like any other flag, and at least one remediation path must address it.">
+      + Add a reviewer flag
+    </button>
+    <div id="add-flag-form" style="display:none">
+      <label for="nf-desc">Concern <span class="hint">the ethical issue, stated specifically</span></label>
+      <textarea id="nf-desc" rows="2" placeholder="State the concern as a flag the remediation paths must address"></textarea>
+      <label for="nf-evidence">Evidence or rationale <span class="hint">cite the context packet, another source, or knowledge of the setting</span></label>
+      <textarea id="nf-evidence" rows="3" placeholder="What supports this concern, and where does it come from?"></textarea>
+      <div class="add-flag-row">
+        <label>HLEG requirement
+          <select id="nf-hleg">
+            <option value="">— select —</option>
+            {% for r in hleg_requirements %}<option value="{{ loop.index }}">{{ loop.index }}. {{ r }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Severity
+          <select id="nf-severity">
+            <option value="">— select —</option>
+            <option>Critical</option><option>High</option><option>Medium</option><option>Low</option>
+          </select>
+        </label>
+      </div>
+      <label for="nf-hleg-note">How the concern engages this requirement <span class="hint">optional</span></label>
+      <input type="text" id="nf-hleg-note" placeholder="One sentence">
+      <label for="nf-reason">Reason for this severity <span class="hint">required, at least {{ min_reason_chars }} characters</span></label>
+      <textarea id="nf-reason" rows="2" placeholder="What in the evidence or the setting justifies this severity?"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button type="button" class="primary" onclick="submitNewFlag()">Add reviewer flag</button>
+        <button type="button" class="secondary" onclick="toggleAddFlag()">Cancel</button>
+        <span id="add-flag-feedback" class="hint"></span>
+      </div>
+    </div>
+  </div>
+  <div class="row sticky-actions" style="margin-top:14px">
+    <button type="button" id="save-sev-btn" class="primary" onclick="saveSeverities()" data-tip="Save every severity and reason under the reviewer's name; updates enriched_output.json and the provenance record">Save severities</button>
+    <button type="button" id="start-paths-btn" class="primary" onclick="startPaths()" style="display:none" data-tip="Start the Path Generation agent (Stage 4). Severities are then locked.">
+      Generate remediation paths →
+    </button>
+    <span id="severity-feedback" class="hint"></span>
+  </div>
+  <p class="hint subtle">Orchestrator output: <code id="output-path"></code></p>
+  <p class="hint subtle" id="enriched-line" style="display:none">With severities: <code id="enriched-path"></code></p>
+</section>
+
+<section class="card gate-card" id="paths-panel" style="display:none">
+  <p class="stage-label">Stage 4 · <b>Path gate</b></p>
+  <h2>Remediation paths</h2>
+  <p class="section-sub" id="paths-status"></p>
+  <div id="paths"></div>
+  <div class="card-inset" id="paths-controls" style="display:none">
+    <div class="reviewer-inline">
+      <label for="paths-reviewer">Reviewing as</label>
+      <input type="text" id="paths-reviewer" class="reviewer-name" value="{{ lead_reviewer }}" placeholder="Reviewer name">
+    </div>
+    <label class="hint" style="display:block; margin-bottom:6px; font-weight:500">
+      General notes for the Path Generation agent (optional)
+    </label>
+    <textarea id="paths-free-text" rows="3"
+              placeholder="Feedback that applies to the path set as a whole, sent with the deletions and per-path comments"></textarea>
+    <div class="row sticky-actions" style="margin-top:12px">
+      <button type="button" class="secondary" onclick="refinePaths()" data-tip="Send the deletions, comments and notes to the agent; it returns a new revision">
+        Refine paths
+      </button>
+      <button type="button" class="primary" onclick="proceedPaths()" data-tip="Keep the paths not deleted and start Stage 5, the recommendations manuscript">
+        Keep these paths →
+    </button>
+      <span id="paths-feedback" class="hint"></span>
+    </div>
+  </div>
+  <p class="hint subtle" id="paths-saved-line" style="display:none">Kept paths: <code id="paths-saved-path"></code></p>
+</section>
+
+<section class="card gate-card" id="recs-panel" style="display:none">
+  <p class="stage-label">Stage 5 · <b>Manuscript gate</b></p>
+  <h2>Recommendations manuscript</h2>
+  <p class="section-sub" id="recs-status"></p>
+  <div id="recs-provenance" class="card-inset prov-summary" style="display:none"></div>
+  <div id="recs"></div>
+  <div class="card-inset" id="recs-controls" style="display:none">
+    <p class="hint">The run is complete only when a reviewer accepts the manuscript. Returning it requires written instructions; the agent then produces a new version. Every version is kept in the provenance record.</p>
+    <div class="reviewer-inline">
+      <label for="recs-reviewer">Reviewing as</label>
+      <input type="text" id="recs-reviewer" class="reviewer-name" value="{{ lead_reviewer }}" placeholder="Reviewer name">
+    </div>
+    <label class="hint" for="recs-instructions" style="display:block; margin-bottom:6px; font-weight:500">
+      Revision instructions (required to return, at least {{ min_reason_chars }} characters) or an acceptance note (optional)
+    </label>
+    <textarea id="recs-instructions" rows="3" placeholder="What must change in the manuscript, and why"></textarea>
+    <div class="row sticky-actions" style="margin-top:12px">
+      <button type="button" class="secondary" onclick="sendBackManuscript()" data-tip="Return the manuscript to the Recommendations agent with these instructions">Return for revision</button>
+      <button type="button" class="primary" onclick="acceptManuscript()" data-tip="Accept this version of the manuscript and complete the run">Accept manuscript</button>
+      <span id="recs-feedback" class="hint"></span>
+    </div>
+  </div>
+  <p class="hint subtle" id="recs-saved-line" style="display:none">Manuscript: <code id="recs-saved-path"></code></p>
+</section>
+
+<section class="card error" id="error-panel" style="display:none">
+  <h2>Error</h2>
+  <pre id="error-msg"></pre>
+</section>
+<!-- Reusable tooltip layer -->
+<div id="tip-layer" role="tooltip"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Tooltip layer (mirrors index.html)
+const tipLayer = document.getElementById('tip-layer');
+function showTip(target) {
+  const text = target.getAttribute('data-tip');
+  if (!text) return;
+  tipLayer.textContent = text;
+  tipLayer.classList.add('visible');
+  const r = target.getBoundingClientRect();
+  const tipW = tipLayer.offsetWidth;
+  let left = r.left + (r.width / 2) - (tipW / 2);
+  left = Math.max(8, Math.min(left, window.innerWidth - tipW - 8));
+  let top = r.bottom + 8 + window.scrollY;
+  if (r.bottom + tipLayer.offsetHeight + 16 > window.innerHeight) {
+    top = r.top + window.scrollY - tipLayer.offsetHeight - 8;
+  }
+  tipLayer.style.left = left + 'px';
+  tipLayer.style.top = top + 'px';
+}
+function hideTip() { tipLayer.classList.remove('visible'); }
+document.addEventListener('mouseover', e => { const t = e.target.closest('[data-tip]'); if (t) showTip(t); });
+document.addEventListener('mouseout', e => { const t = e.target.closest('[data-tip]'); if (t) hideTip(); });
+document.addEventListener('focusin', e => { const t = e.target.closest('[data-tip]'); if (t) showTip(t); });
+document.addEventListener('focusout', hideTip);
+
+const RUN_ID = {{ run_id | tojson }};
+const MIN_REASON = {{ min_reason_chars | tojson }};
+let logsOffset = 0;
+let polling = true;
+let lastPathState = "idle";
+let lastRecsState = "idle";
+let lastPathsOutput = null;
+let lastPathsVersion = 0;
+let pathRefineSent = false;  // a Refine is in flight: clear its notes when v(n+1) arrives
+// Demo runs only: example severities and reasons, filled in once per flag as
+// suggestions. Nothing is recorded until the reviewer presses Save.
+const DEMO_EXAMPLES = {{ demo_examples | tojson }};
+const demoFilled = new Set();
+
+function setBadge(state) {
+  const el = document.getElementById('state-badge');
+  el.textContent = state.replace('_', ' ');
+  el.className = 'badge state-' + state;
+}
+
+function setPhaseTracker(currentPhase, completed) {
+  document.querySelectorAll('.phase').forEach(el => {
+    const p = parseInt(el.dataset.phase);
+    el.classList.toggle('active', p === currentPhase);
+    el.classList.toggle('done', completed.includes(p));
+  });
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  })[c]);
+}
+
+// --- Severity gate (flags) ---------------------------------------------
+
+function severityOptions(selected) {
+  const opts = ['', 'Critical', 'High', 'Medium', 'Low'];
+  return opts.map(o =>
+    `<option value="${o}" ${o === (selected || '') ? 'selected' : ''}>${o || '— select —'}</option>`
+  ).join('');
+}
+
+function renderFlags(output) {
+  const wrap = document.getElementById('flags');
+  // Keep anything the reviewer typed but has not saved yet.
+  const unsaved = {};
+  wrap.querySelectorAll('.flag').forEach(card => {
+    const idx = card.dataset.idx;
+    const sel = card.querySelector('.flag-severity');
+    const ta = card.querySelector('.flag-reason');
+    unsaved[idx] = {severity: sel ? sel.value : '', reason: ta ? ta.value : ''};
+  });
+  wrap.innerHTML = '';
+  const flagCount = output.total_flags_identified ?? output.total_flags ?? (output.ethical_flags || []).length;
+  const extra = document.getElementById('orch-synthesis-extra');
+  if (extra) {
+    const hasSynth = output.hleg_impacts_summary || output.orchestrator_reasoning;
+    extra.style.display = hasSynth ? '' : 'none';
+    extra.innerHTML = hasSynth ? `
+      ${output.hleg_impacts_summary ? `<details class="orch-detail"><summary>HLEG impacts summary</summary><div class="orch-body">${escapeHtml(output.hleg_impacts_summary)}</div></details>` : ''}
+      ${output.orchestrator_reasoning ? `<details class="orch-detail"><summary>Orchestrator reasoning</summary><div class="orch-body">${escapeHtml(output.orchestrator_reasoning)}</div></details>` : ''}
+    ` : '';
+  }
+  (output.ethical_flags || []).forEach((f, i) => {
+    const div = document.createElement('div');
+    const byReviewer = f.source === 'reviewer';
+    div.className = 'flag' + (byReviewer ? ' reviewer-flag' : '');
+    div.dataset.idx = String(i + 1);
+    const kept = unsaved[String(i + 1)];
+    if (kept) {
+      f = Object.assign({}, f, {
+        severity: kept.severity || f.severity,
+        severity_reason: kept.reason || f.severity_reason,
+      });
+    }
+    let isExample = false;
+    const example = DEMO_EXAMPLES && !byReviewer ? DEMO_EXAMPLES[i] : null;
+    if (example && !f.severity && !f.severity_reason && !demoFilled.has(i)) {
+      f = Object.assign({}, f, {severity: example.severity, severity_reason: example.reason});
+      demoFilled.add(i);
+      isExample = true;
+    }
+    const headline = f.flag_description || f.title || '';
+    const detailLegacy = f.detailed_explanation ? `<p class="flag-detail">${escapeHtml(f.detailed_explanation)}</p>` : '';
+    const category = f.concern_category || (f.hleg_mapping ? 'HLEG' : '');
+    const hlegBlock = f.hleg_mapping
+      ? `<p class="flag-meta"><span class="meta-label">HLEG mapping</span> ${escapeHtml(f.hleg_mapping)}</p>`
+      : '';
+    const impactBlock = f.impact ? `<p class="flag-meta"><span class="meta-label">Impact</span> ${escapeHtml(f.impact)}</p>` : '';
+    div.innerHTML = `
+      <div class="row flag-header">
+        <span class="badge index">#${i+1}</span>
+        <span class="badge category">${escapeHtml(category)}</span>
+        <span class="badge source">${escapeHtml(f.source_expert || '')}</span>
+        ${byReviewer ? '<span class="badge reviewer-badge" title="Entered by a reviewer; no agent raised it">Reviewer-added</span>' : ''}
+        <span class="flag-severity-wrap">
+          ${isExample ? '<span class="example-tag" title="A suggested example; change it if you like">example</span>' : ''}
+          <span class="hint">Severity</span>
+          <select class="flag-severity" data-idx="${i+1}">
+            ${severityOptions(f.severity)}
+          </select>
+        </span>
+      </div>
+      <h3 class="flag-title">${escapeHtml(headline)}</h3>
+      ${detailLegacy}
+      <p class="flag-meta"><span class="meta-label">Evidence</span> ${escapeHtml(f.evidence || '')}</p>
+      ${hlegBlock}
+      ${impactBlock}
+      <div class="flag-reason-wrap">
+        <label for="reason-${i+1}">Reason for this severity <span class="hint">required; recorded with the reviewer's name and the time</span></label>
+        <textarea id="reason-${i+1}" class="flag-reason" data-idx="${i+1}" rows="2"
+          placeholder="What in the evidence or the setting justifies this severity?">${escapeHtml(f.severity_reason || '')}</textarea>
+        <span class="reason-count" id="reason-count-${i+1}"></span>
+      </div>
+    `;
+    div.dataset.sev = (f.severity || '').toLowerCase();
+    wrap.appendChild(div);
+  });
+  // Editing a demo example makes it the reviewer's own: drop the "example" tag.
+  const dropExampleTag = el => { const t = el.closest('.flag').querySelector('.example-tag'); if (t) t.remove(); };
+  wrap.querySelectorAll('.flag-severity').forEach(sel => {
+    sel.addEventListener('change', () => {
+      sel.closest('.flag').dataset.sev = sel.value.toLowerCase();
+      dropExampleTag(sel);
+    });
+  });
+  wrap.querySelectorAll('.flag-reason').forEach(ta => {
+    ta.addEventListener('input', () => { updateReasonCount(ta); dropExampleTag(ta); });
+    updateReasonCount(ta);
+  });
+  document.getElementById('result-summary').textContent =
+    `${output.scenario_title || 'Untitled'} — ${flagCount} flag(s).`;
+  document.getElementById('result-panel').style.display = '';
+}
+
+function updateReasonCount(ta) {
+  const n = ta.value.trim().length;
+  const el = document.getElementById('reason-count-' + ta.dataset.idx);
+  if (!el) return;
+  el.textContent = n >= MIN_REASON ? `${n} characters ✓` : `${n} of ${MIN_REASON} characters minimum`;
+  el.classList.toggle('ok', n >= MIN_REASON);
+  if (n >= MIN_REASON) ta.classList.remove('invalid');
+}
+
+function reviewerName(inputId) {
+  const el = document.getElementById(inputId);
+  const v = (el && el.value || '').trim();
+  if (!v && el) el.classList.add('invalid');
+  if (v && el) el.classList.remove('invalid');
+  return v;
+}
+
+async function saveSeverities() {
+  const fb = document.getElementById('severity-feedback');
+  const reviewer = reviewerName('severity-reviewer');
+  if (!reviewer) {
+    fb.textContent = 'Enter a reviewer name: each severity is recorded under the reviewer who set it.';
+    return;
+  }
+  const decisions = {};
+  const missingSev = [], missingReason = [];
+  document.querySelectorAll('.flag-severity').forEach(sel => {
+    const idx = sel.dataset.idx;
+    const ta = document.querySelector(`.flag-reason[data-idx="${idx}"]`);
+    const reason = (ta && ta.value || '').trim();
+    if (!sel.value) missingSev.push(idx);
+    if (reason.length < MIN_REASON) { missingReason.push(idx); if (ta) ta.classList.add('invalid'); }
+    decisions[idx] = {severity: sel.value, reason};
+  });
+  if (missingSev.length || missingReason.length) {
+    const parts = [];
+    if (missingSev.length) parts.push(`no severity on flag(s) ${missingSev.join(', ')}`);
+    if (missingReason.length) parts.push(`reason under ${MIN_REASON} characters on flag(s) ${missingReason.join(', ')}`);
+    fb.textContent = 'Not saved: ' + parts.join('; ') + '.';
+    return;
+  }
+  fb.textContent = 'Saving…';
+  const r = await fetch(`/run/${RUN_ID}/severity`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({reviewer, decisions}),
+  });
+  const data = await r.json();
+  if (data.ok) {
+    fb.textContent = `✓ Severities and reasons saved under ${reviewer}.`;
+    if (data.enriched_path) {
+      document.getElementById('enriched-path').textContent = data.enriched_path;
+      document.getElementById('enriched-line').style.display = '';
+    }
+    document.getElementById('start-paths-btn').style.display = '';
+  } else {
+    fb.textContent = data.error || 'Severities could not be saved.';
+  }
+}
+
+async function startPaths() {
+  document.getElementById('start-paths-btn').disabled = true;
+  const r = await fetch(`/run/${RUN_ID}/paths/start`, {method: 'POST'});
+  const data = await r.json();
+  if (!data.ok) {
+    document.getElementById('severity-feedback').textContent = data.error || 'Path generation could not be started.';
+    document.getElementById('start-paths-btn').disabled = false;
+  }
+}
+
+function toggleAddFlag() {
+  const form = document.getElementById('add-flag-form');
+  form.style.display = form.style.display === 'none' ? '' : 'none';
+}
+
+async function submitNewFlag() {
+  const fb = document.getElementById('add-flag-feedback');
+  const reviewer = reviewerName('severity-reviewer');
+  if (!reviewer) { fb.textContent = 'Enter a reviewer name under "Reviewing as" above.'; return; }
+  const val = id => document.getElementById(id).value.trim();
+  const payload = {
+    reviewer,
+    flag_description: val('nf-desc'),
+    evidence: val('nf-evidence'),
+    hleg_requirement: val('nf-hleg'),
+    hleg_note: val('nf-hleg-note'),
+    severity: val('nf-severity'),
+    reason: val('nf-reason'),
+  };
+  fb.textContent = 'Adding…';
+  const r = await fetch(`/run/${RUN_ID}/flags/add`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+  const data = await r.json();
+  if (!data.ok) { fb.textContent = data.error || 'The flag could not be added.'; return; }
+  renderFlags(data.final_output);
+  ['nf-desc', 'nf-evidence', 'nf-hleg', 'nf-hleg-note', 'nf-severity', 'nf-reason']
+    .forEach(id => { document.getElementById(id).value = ''; });
+  toggleAddFlag();
+  fb.textContent = `✓ Reviewer flag #${data.flag_index} added under ${reviewer}. Save severities before generating paths.`;
+}
+
+// --- Path gate --------------------------------------------------------
+
+let clearSentNotes = false;
+let pathAction = null;  // 'refine' | 'proceed' while a request is with the path agent
+
+function revisionLabel(version, at) {
+  if (!version) return '';
+  const when = at ? ` · ${escapeHtml(at.replace('T', ' ').slice(0, 16))} UTC` : '';
+  return version === 1
+    ? `<span class="revision-tag">Revision 1 · initial${when}</span> `
+    : `<span class="revision-tag">Revision ${version} · after reviewer feedback${when}</span> `;
+}
+
+function renderPaths(pathsOutput, phaseState, version, generatedAt) {
+  const wrap = document.getElementById('paths');
+  const controls = document.getElementById('paths-controls');
+  const status = document.getElementById('paths-status');
+
+  if (phaseState === 'running' || phaseState === 'saving') {
+    status.innerHTML = '<span class="thinking"><span class="spinner"></span>The Path Generation agent is drafting remediation paths…</span>';
+    controls.style.display = 'none';
+  } else if (phaseState === 'awaiting_feedback') {
+    status.innerHTML = revisionLabel(version, generatedAt)
+      + 'Delete paths that should not be pursued and comment on those to improve; then refine the set or keep it.';
+    controls.style.display = '';
+  } else if (phaseState === 'done') {
+    status.textContent = 'Path set saved. The Recommendations agent is starting.';
+    controls.style.display = 'none';
+  } else if (phaseState === 'error') {
+    status.innerHTML = '<span class="error-text">Path generation failed; see the live log.</span>';
+    controls.style.display = 'none';
+  }
+
+  const paths = (pathsOutput && pathsOutput.final_paths) || [];
+  const existingComments = {};
+  // After a refine, the comments that were sent have been applied: do not
+  // refill them (they would be sent again on the next Refine).
+  if (!(phaseState === 'awaiting_feedback' && clearSentNotes)) wrap.querySelectorAll('.path-card').forEach(card => {
+    const id = card.dataset.pid;
+    const ta = card.querySelector('.path-comment');
+    if (ta && ta.value.trim()) existingComments[id] = ta.value;
+  });
+
+  wrap.innerHTML = '';
+  paths.forEach(p => {
+    const div = document.createElement('div');
+    div.className = 'path-card';
+    div.dataset.pid = String(p.id);
+    const flagsChips = (p.addresses_flags || []).map(s =>
+      `<span class="chip flag-chip">${escapeHtml(s)}</span>`
+    ).join('');
+    const actions = (p.key_implementation_actions || []).map(s =>
+      `<li>${escapeHtml(s)}</li>`
+    ).join('');
+    const prereqs = (p.prerequisites || []).map(s =>
+      `<li>${escapeHtml(s)}</li>`
+    ).join('');
+    const savedComment = existingComments[String(p.id)] || '';
+    const impactLevel = (p.impact_level || '').toLowerCase();
+    div.innerHTML = `
+      <div class="path-header">
+        <span class="badge index">#${escapeHtml(String(p.id))}</span>
+        <span class="badge impact-${escapeHtml(impactLevel)}">${escapeHtml(p.impact_level || '')} impact</span>
+        <span class="badge complexity">${escapeHtml(p.complexity_assessment || '')}</span>
+        <span class="badge timeline">${escapeHtml(p.implementation_timeline || '')}</span>
+        <button type="button" class="path-delete" title="Delete this path" onclick="deletePath(this)" aria-label="Delete path">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <h3 class="path-title">${escapeHtml(p.name || '')}</h3>
+      <p class="path-description">${escapeHtml(p.description || '')}</p>
+      <div class="chip-row">${flagsChips || '<span class="hint">no flags listed</span>'}</div>
+      ${actions ? `<details class="path-section"><summary>Key implementation actions</summary><ul>${actions}</ul></details>` : ''}
+      ${prereqs ? `<details class="path-section"><summary>Prerequisites</summary><ul>${prereqs}</ul></details>` : ''}
+      <textarea class="path-comment" rows="2"
+                placeholder="Comment on this path (leave blank if no change is needed)">${escapeHtml(savedComment)}</textarea>
+    `;
+    wrap.appendChild(div);
+  });
+
+  const sg = pathsOutput && pathsOutput.strategic_guidance;
+  if (sg) {
+    const div = document.createElement('div');
+    div.className = 'path-card strategic-card';
+    div.innerHTML = `
+      <div class="strategic-head">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+        <h3>Strategic guidance</h3>
+      </div>
+      <p><strong>Priority:</strong> ${escapeHtml(sg.priority_recommendation || '')}</p>
+      <p><strong>Combined approach:</strong> ${escapeHtml(sg.combined_approach || '')}</p>
+      <p><strong>Implementation considerations:</strong> ${escapeHtml(sg.implementation_considerations || '')}</p>
+    `;
+    wrap.appendChild(div);
+  }
+
+  document.getElementById('paths-panel').style.display = '';
+}
+
+// While the path agent works on a Refine/Proceed, keep the current cards on
+// screen but lock them, and show progress next to the buttons.
+function setPathsBusy(on, action) {
+  const wrap = document.getElementById('paths');
+  wrap.classList.toggle('paths-busy', on);
+  document.querySelectorAll('#paths-controls button, #paths-controls textarea, '
+    + '#paths .path-comment, #paths .path-delete').forEach(el => { el.disabled = on; });
+  if (!on) return;
+  const next = lastPathsVersion + 1;
+  const msg = action === 'proceed'
+    ? 'Saving the path set. The manuscript stage starts when the agent returns.'
+    : action === 'refine'
+      ? `The Path Generation agent is preparing revision ${next}. The current paths remain shown until it returns.`
+      : 'The Path Generation agent is working…';
+  document.getElementById('paths-feedback').innerHTML =
+    `<span class="thinking"><span class="spinner"></span>${escapeHtml(msg)}</span>`;
+}
+
+function deletePath(btn) {
+  const card = btn.closest('.path-card');
+  card.classList.toggle('deleted');
+  btn.title = card.classList.contains('deleted') ? 'Undo delete' : 'Delete this path';
+  btn.innerHTML = card.classList.contains('deleted')
+    ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>'
+    : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+}
+
+function gatherPathFeedback() {
+  const deleted_ids = [];
+  const comments = {};
+  document.querySelectorAll('.path-card').forEach(card => {
+    if (card.classList.contains('strategic-card')) return;
+    const pid = parseInt(card.dataset.pid);
+    if (Number.isNaN(pid)) return;
+    if (card.classList.contains('deleted')) {
+      deleted_ids.push(pid);
+      return;
+    }
+    const c = card.querySelector('.path-comment').value.trim();
+    if (c) comments[pid] = c;
+  });
+  const free_text = document.getElementById('paths-free-text').value;
+  return {deleted_ids, comments, free_text};
+}
+
+function gatherKeptPaths(currentOutput) {
+  if (!currentOutput || !currentOutput.final_paths) return [];
+  const deletedSet = new Set();
+  document.querySelectorAll('.path-card.deleted').forEach(card => {
+    deletedSet.add(parseInt(card.dataset.pid));
+  });
+  return currentOutput.final_paths.filter(p => !deletedSet.has(p.id));
+}
+
+async function refinePaths() {
+  const payload = gatherPathFeedback();
+  const fb = document.getElementById('paths-feedback');
+  payload.reviewer = reviewerName('paths-reviewer');
+  if (!payload.reviewer) { fb.textContent = 'Enter a reviewer name: path decisions are recorded under the reviewer.'; return; }
+  fb.textContent = 'Sending feedback…';
+  const r = await fetch(`/run/${RUN_ID}/paths/refine`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+  const data = await r.json();
+  if (data.ok) {
+    pathRefineSent = true;
+    pathAction = 'refine';
+    setPathsBusy(true, 'refine');
+  } else {
+    fb.textContent = data.error || 'The request failed.';
+  }
+}
+
+async function proceedPaths() {
+  const fb = document.getElementById('paths-feedback');
+  const free_text = document.getElementById('paths-free-text').value;
+  const kept = gatherKeptPaths(lastPathsOutput);
+  const reviewer = reviewerName('paths-reviewer');
+  if (!reviewer) { fb.textContent = 'Enter a reviewer name: path decisions are recorded under the reviewer.'; return; }
+  fb.textContent = 'Saving the path set…';
+  const r = await fetch(`/run/${RUN_ID}/paths/proceed`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({kept_paths: kept, free_text, reviewer}),
+  });
+  const data = await r.json();
+  if (data.ok) {
+    pathAction = 'proceed';
+    setPathsBusy(true, 'proceed');
+  } else {
+    fb.textContent = data.error || 'The request failed.';
+  }
+}
+
+// --- Manuscript gate --------------------------------------------------
+
+function renderRecommendations(rec) {
+  const wrap = document.getElementById('recs');
+  wrap.innerHTML = '';
+  const lis = arr => (arr || []).map(s => `<li>${escapeHtml(s)}</li>`).join('');
+
+  const top = document.createElement('div');
+  top.className = 'rec-block top-block';
+  top.innerHTML = `
+    <div class="rec-title-row"><span class="rec-tag">Manuscript</span></div>
+    <h3>Executive summary</h3>
+    <p class="rec-paragraph">${escapeHtml(rec.executive_summary || '')}</p>
+    <h3>Key findings</h3>
+    <p class="rec-paragraph">${escapeHtml(rec.key_findings || '')}</p>
+    <h3>Overall implementation strategy</h3>
+    <p class="rec-paragraph">${escapeHtml(rec.implementation_strategy || '')}</p>
+  `;
+  wrap.appendChild(top);
+
+  (rec.recommendations || []).forEach(item => {
+    const div = document.createElement('div');
+    div.className = 'rec-item';
+    div.innerHTML = `
+      <details open>
+        <summary>
+          <span class="badge rec-id">${escapeHtml(item.id || '')}</span>
+          <strong>${escapeHtml(item.title || '')}</strong>
+        </summary>
+        <div class="rec-sub">
+          <h4>Implementation strategy</h4>
+          <p><strong>Primary action:</strong> ${escapeHtml(item.implementation_strategy?.primary_action || '')}</p>
+          <p><strong>Responsible parties:</strong> ${escapeHtml((item.implementation_strategy?.responsible_parties || []).join(', '))}</p>
+          <p><strong>Specific steps:</strong></p>
+          <ul>${lis(item.implementation_strategy?.specific_steps)}</ul>
+        </div>
+        <div class="rec-sub">
+          <h4>Problem resolution</h4>
+          <p><strong>Issues solved:</strong></p>
+          <ul>${lis(item.problem_resolution?.issues_solved)}</ul>
+          <p><strong>Expected benefits:</strong></p>
+          <ul>${lis(item.problem_resolution?.expected_benefits)}</ul>
+          <p><strong>Risk reduction:</strong> ${escapeHtml(item.problem_resolution?.risk_reduction || '')}</p>
+        </div>
+        <div class="rec-sub">
+          <h4>Execution plan</h4>
+          <p><strong>0–30 days:</strong></p>
+          <ul>${lis(item.execution_plan?.immediate_actions_30_days)}</ul>
+          <p><strong>3–6 months:</strong></p>
+          <ul>${lis(item.execution_plan?.short_term_actions_3_6_months)}</ul>
+          <p><strong>Key milestones:</strong></p>
+          <ul>${lis(item.execution_plan?.key_milestones)}</ul>
+        </div>
+        <div class="rec-sub">
+          <h4>Trade-off analysis</h4>
+          <p><strong>Benefits:</strong></p>
+          <ul>${lis(item.trade_off_analysis?.benefits)}</ul>
+          <p><strong>Costs:</strong> ${escapeHtml(item.trade_off_analysis?.costs?.time_investment || '')} / ${escapeHtml(item.trade_off_analysis?.costs?.man_hours || '')}</p>
+          <p><strong>Risks:</strong></p>
+          <ul>${lis(item.trade_off_analysis?.risks)}</ul>
+          <p><strong>Opportunity costs:</strong></p>
+          <ul>${lis(item.trade_off_analysis?.opportunity_costs)}</ul>
+        </div>
+        <div class="rec-sub">
+          <h4>Implementation challenges</h4>
+          <p><strong>Main obstacles:</strong></p>
+          <ul>${lis(item.implementation_challenges?.main_obstacles)}</ul>
+          <p><strong>Strategies to overcome:</strong></p>
+          <ul>${lis(item.implementation_challenges?.strategies_to_overcome)}</ul>
+          <p><strong>Warning signs:</strong></p>
+          <ul>${lis(item.implementation_challenges?.warning_signs)}</ul>
+        </div>
+      </details>
+    `;
+    wrap.appendChild(div);
+  });
+
+  const mp = rec.maintenance_plan || {};
+  const rm = rec.risk_management || {};
+  const bottom = document.createElement('div');
+  bottom.className = 'rec-block';
+  bottom.innerHTML = `
+    <details open>
+      <summary><h3>Maintenance plan</h3></summary>
+      <div class="rec-sub">
+        <h4>Regular monitoring</h4>
+        <p><strong>Monthly checks:</strong></p>
+        <ul>${lis(mp.regular_monitoring?.monthly_checks)}</ul>
+        <p><strong>Quarterly reviews:</strong></p>
+        <ul>${lis(mp.regular_monitoring?.quarterly_reviews)}</ul>
+        <p><strong>KPIs:</strong></p>
+        <ul>${lis(mp.regular_monitoring?.key_performance_indicators)}</ul>
+      </div>
+      <div class="rec-sub">
+        <h4>Ongoing activities</h4>
+        <p><strong>Training:</strong></p>
+        <ul>${lis(mp.ongoing_activities?.training_needs)}</ul>
+        <p><strong>Documentation updates:</strong></p>
+        <ul>${lis(mp.ongoing_activities?.documentation_updates)}</ul>
+        <p><strong>Compliance checks:</strong></p>
+        <ul>${lis(mp.ongoing_activities?.compliance_checks)}</ul>
+      </div>
+    </details>
+    <details open>
+      <summary><h3>Risk management</h3></summary>
+      <div class="rec-sub">
+        <h4>Primary risks</h4>
+        ${((rm.primary_risks)||[]).map(r => `
+          <div class="risk-block">
+            <p><strong>${escapeHtml(r.risk_description || '')}</strong></p>
+            <p><em>Early warning signs:</em></p>
+            <ul>${lis(r.early_warning_signs)}</ul>
+            <p><em>Quick response actions:</em></p>
+            <ul>${lis(r.quick_response_actions)}</ul>
+          </div>
+        `).join('')}
+      </div>
+      <div class="rec-sub">
+        <h4>Contingency planning</h4>
+        <p><strong>Alternative approaches:</strong></p>
+        <ul>${lis(rm.contingency_planning?.alternative_approaches)}</ul>
+        <p><strong>Emergency procedures:</strong></p>
+        <ul>${lis(rm.contingency_planning?.emergency_procedures)}</ul>
+        <p><strong>Key contacts:</strong></p>
+        <ul>${lis(rm.contingency_planning?.key_contacts)}</ul>
+      </div>
+    </details>
+  `;
+  wrap.appendChild(bottom);
+
+  document.getElementById('recs-panel').style.display = '';
+}
+
+// --- Provenance -----------------------------------------------------------
+
+let provSummaryRendered = false;
+let lastRecsVersion = 0;
+
+async function manuscriptDecision(kind) {
+  const fb = document.getElementById('recs-feedback');
+  const reviewer = reviewerName('recs-reviewer');
+  if (!reviewer) { fb.textContent = 'Enter a reviewer name: the manuscript decision is recorded under the reviewer.'; return; }
+  const text = document.getElementById('recs-instructions').value.trim();
+  if (kind === 'send_back' && text.length < MIN_REASON) {
+    fb.textContent = `Returning the manuscript requires at least ${MIN_REASON} characters of instructions.`;
+    return;
+  }
+  const body = kind === 'accept'
+    ? {reviewer, note: text, version: lastRecsVersion}
+    : {reviewer, instructions: text, version: lastRecsVersion};
+  fb.textContent = kind === 'accept' ? 'Recording acceptance…' : 'Returning the manuscript…';
+  const r = await fetch(`/run/${RUN_ID}/recommendations/${kind}`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+  });
+  const data = await r.json();
+  if (data.ok) {
+    document.getElementById('recs-instructions').value = '';
+    fb.textContent = kind === 'accept' ? `✓ Accepted by ${reviewer}.` : '✓ Returned; the Recommendations agent is revising.';
+  } else {
+    fb.textContent = data.error || 'The request failed.';
+  }
+}
+function acceptManuscript() { manuscriptDecision('accept'); }
+function sendBackManuscript() { manuscriptDecision('send_back'); }
+
+function fmtSecs(s) {
+  if (s === null || s === undefined) return '—';
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return h ? `${h}h ${m}m` : (m ? `${m}m ${sec}s` : `${sec}s`);
+}
+
+async function renderProvenanceSummary() {
+  const box = document.getElementById('recs-provenance');
+  try {
+    const r = await fetch(`/run/${RUN_ID}/provenance_summary`);
+    const data = await r.json();
+    if (!data.ok) return;
+    const s = data.summary;
+    const g = s.gate_statistics || {};
+    const fmt = v => (v === null || v === undefined) ? '—'
+      : Array.isArray(v) ? (v.length ? v.join(', ') : '—')
+      : (typeof v === 'object') ? (Object.entries(v).map(([k, n]) => `${k}: ${n}`).join(', ') || '—')
+      : String(v);
+    const panel = (s.panel || []).map(p =>
+      `${p.name} (${p.kind === 'human' ? `human; relay ${p.model || '?'}` : `LLM, ${p.model || '?'}`} / ${p.reasoning_effort || 'no reasoning'})`
+      + (p.status === 'failed' || p.status === 'not consulted' ? ` — ${p.status.toUpperCase()}` : ''));
+    // Timing rows in stage order: the three gates, plus the human expert's answers.
+    const GATE_LABELS = [
+      ['human_domain_expert', 'Time to human expert answers'],
+      ['severity', 'Time at severity gate'],
+      ['paths', 'Time at path gate'],
+      ['manuscript', 'Time at manuscript gate'],
+    ];
+    const timing = g.gate_timing || {};
+    const timingRows = GATE_LABELS.filter(([k]) => timing[k] && timing[k].decisions).map(([k, label]) => [label,
+      `${timing[k].decisions} decision(s); ${fmtSecs(timing[k].elapsed_seconds)} from first shown to last decision; median ${fmtSecs(timing[k].median_seconds_to_decide)}`]);
+    const created = (s.created_at || '').replace('T', ' ').slice(0, 16) + ' UTC';
+    const rows = [
+      ['Run', `${s.run_id} · created ${created} · record ${s.status}${s.mode === 'mock' ? ' · demo run (no model called)' : ''}`],
+      ['Lead reviewer', s.lead_reviewer],
+      ['Panel', panel],
+      ['Human domain expert took part', s.human_domain_expert_participated ? 'yes' : 'no'],
+      ['Frameworks supplied', (s.frameworks_supplied || []).length ? s.frameworks_supplied : 'none uploaded'],
+      ['Consolidation layer', s.consolidation_layer],
+      ['Prompt templates (SHA-256)', s.prompt_templates_sha256],
+      ['Model snapshots used', (s.model_snapshots || []).length ? s.model_snapshots : 'not captured'],
+      ['Document search (RAG)', s.document_search || 'off'],
+      ['Flags and severities', `${fmt(g.flags)} flags · ${fmt(g.severities_by_level)} · set by ${fmt(g.severities_by_reviewer)}`],
+      ['Severity reasons recorded', g.severity_reasons_recorded],
+      ['Reviewer-added flags', g.reviewer_added_flags],
+      ['Path edits / revision instructions / regenerations', `${fmt(g.path_edits)} / ${fmt(g.revision_instructions)} / ${fmt(g.regenerations)}`],
+      ['Paths kept', g.acceptances],
+      ['Path deletions (no reason required)', g.path_deletions_without_reason],
+      ['Manuscript', g.manuscript ? (g.manuscript.decision === 'accepted'
+        ? `v${g.manuscript.accepted_version} accepted by ${g.manuscript.accepted_by} at ${(g.manuscript.accepted_at || '').replace('T', ' ').slice(0, 16)} UTC; returned ${g.manuscript.send_backs}×`
+        : `awaiting acceptance; ${g.manuscript.versions_generated} version(s), returned ${g.manuscript.send_backs}×`) : '—'],
+      ...timingRows,
+      ['Rejections with reason / returns for re-scoping', `${fmt(g.rejections_with_reason)} / ${fmt(g.returns_for_rescoping)} (controls not yet available)`],
+    ];
+    box.innerHTML = `
+      <h3>Provenance summary</h3>
+      <p class="hint"><strong>${escapeHtml(s.notice || '')}</strong></p>
+      <table>${rows.map(([k, v]) => `<tr><th>${escapeHtml(k)}</th><td>${escapeHtml(fmt(v))}</td></tr>`).join('')}</table>`;
+    box.style.display = '';
+    provSummaryRendered = true;
+  } catch (e) { console.error(e); }
+}
+
+function lockSeverityInputs() {
+  document.querySelectorAll('.flag-severity, .flag-reason, #severity-reviewer, #save-sev-btn, #add-flag-toggle')
+    .forEach(el => { el.disabled = true; });
+}
+
+// --- Polling loop -------------------------------------------------------
+
+async function poll() {
+  if (!polling) return;
+  try {
+    const r = await fetch(`/run/${RUN_ID}/status?logs_offset=${logsOffset}`);
+    const data = await r.json();
+    setBadge(data.state);
+
+    if (data.logs && data.logs.length) {
+      const pre = document.getElementById('logs');
+      pre.textContent += data.logs.join('\n') + '\n';
+      logsOffset = data.logs_total;
+      pre.scrollTop = pre.scrollHeight;
+    }
+
+    const completed = [];
+    let currentPhase = 1;
+    if (data.state === 'done') { completed.push(1); currentPhase = 2; }
+    // The severity gate closes when path generation starts (severities lock then).
+    if (data.path_phase_state && data.path_phase_state !== 'idle') {
+      completed.push(2); currentPhase = 3;
+    }
+    if (data.path_phase_state === 'done') { completed.push(3); currentPhase = 4; }
+    if (data.recommendations_phase_state === 'done') { completed.push(4); currentPhase = 4; }
+    setPhaseTracker(currentPhase, completed);
+    // Run.state is only the Assess stage's state; describe the run as a whole.
+    if (data.recommendations_phase_state === 'done') {
+      setBadge('done'); document.getElementById('state-badge').textContent = 'complete';
+    } else if (data.state === 'done') {
+      const agentBusy = data.path_phase_state === 'running' || data.recommendations_phase_state === 'running';
+      setBadge(agentBusy ? 'running' : 'awaiting_human');
+      document.getElementById('state-badge').textContent = agentBusy ? 'agent working' : 'awaiting reviewer';
+    }
+
+    const hp = document.getElementById('human-panel');
+    if (data.state === 'awaiting_human' && data.pending_human_request) {
+      hp.style.display = '';
+      document.getElementById('human-expert').textContent = data.pending_human_request.expert;
+      document.getElementById('human-role').textContent = data.pending_human_request.role;
+      document.getElementById('human-question').textContent = data.pending_human_request.question;
+    } else {
+      hp.style.display = 'none';
+    }
+
+    if (data.provenance_path) {
+      document.getElementById('provenance-card').style.display = '';
+      const st = data.recommendations_phase_state === 'done' ? 'complete'
+        : (data.state === 'error' ? 'error' : 'in progress; updated at every saved step');
+      document.getElementById('prov-status').textContent = st;
+    }
+
+    const fails = data.expert_failures || [];
+    const failBox = document.getElementById('expert-failures');
+    if (fails.length) {
+      failBox.style.display = '';
+      failBox.innerHTML = '<strong>⚠ ' + fails.length + ' expert(s) failed and are absent from this review.</strong> '
+        + 'Their analysis is not reflected in the flags below; the provenance record marks them FAILED.<ul>'
+        + fails.map(f => `<li><strong>${escapeHtml(f.expert)}</strong> (${f.attempts} attempt(s)): ${escapeHtml(f.last_error.slice(0, 220))}</li>`).join('')
+        + '</ul>';
+    }
+
+    if (data.state === 'done' && data.final_output) {
+      if (!document.getElementById('flags').children.length) {
+        renderFlags(data.final_output);
+      }
+      if (data.path_phase_state && !['idle', 'error'].includes(data.path_phase_state)) {
+        lockSeverityInputs();
+      }
+      if (data.output_path) document.getElementById('output-path').textContent = data.output_path;
+    }
+
+    if (data.path_phase_state && data.path_phase_state !== 'idle') {
+      if (data.paths_output) lastPathsOutput = data.paths_output;
+      const st = data.path_phase_state;
+      const ver = data.paths_version || 0;
+      const fb = document.getElementById('paths-feedback');
+      // Cards not drawn yet but a version exists (e.g. page reloaded mid-revision).
+      if (ver && !lastPathsVersion && data.paths_output) {
+        renderPaths(data.paths_output, st === 'running' ? 'awaiting_feedback' : st, ver, data.paths_generated_at);
+        lastPathsVersion = ver;
+      }
+      const shown = lastPathsVersion > 0;
+      if (st === 'running' && shown) {
+        // A Refine/Proceed is with the agent: keep the cards, show progress by the buttons.
+        if (!document.getElementById('paths').classList.contains('paths-busy')) setPathsBusy(true, pathAction);
+      } else if (st === 'error' && shown) {
+        setPathsBusy(false);
+        fb.innerHTML = '<span class="error-text">The Path Generation agent failed on this request; see the live log. '
+          + 'The paths shown are the last good revision.</span>';
+      } else if (ver !== lastPathsVersion || st !== lastPathState) {
+        const revised = ver > lastPathsVersion && shown && st === 'awaiting_feedback';
+        clearSentNotes = revised && pathRefineSent;
+        renderPaths(data.paths_output, st, ver, data.paths_generated_at);
+        clearSentNotes = false;
+        lastPathsVersion = ver;
+        setPathsBusy(false);  // new cards, or the phase moved on
+        if (revised) {
+          pathRefineSent = false;
+          pathAction = null;
+          document.getElementById('paths-free-text').value = '';
+          fb.textContent = `✓ Revision ${ver} is ready, with the feedback applied.`;
+          document.getElementById('paths').scrollIntoView({behavior: 'smooth', block: 'start'});
+        } else if (st === 'done') {
+          fb.textContent = '';
+        }
+      }
+      lastPathState = st;
+      if (data.paths_output_path) {
+        document.getElementById('paths-saved-path').textContent = data.paths_output_path;
+        document.getElementById('paths-saved-line').style.display = '';
+      }
+    }
+
+    if (data.recommendations_phase_state && data.recommendations_phase_state !== 'idle') {
+      const recsStatus = document.getElementById('recs-status');
+      const recsState = data.recommendations_phase_state;
+      const recsControls = document.getElementById('recs-controls');
+      recsControls.style.display = recsState === 'awaiting_acceptance' ? '' : 'none';
+      if (recsState === 'running') {
+        recsStatus.innerHTML = '<span class="thinking"><span class="spinner"></span>The Recommendations agent is drafting the manuscript…</span>';
+        document.getElementById('recs-panel').style.display = '';
+      } else if ((recsState === 'awaiting_acceptance' || recsState === 'done') && data.recommendations_output) {
+        const v = data.recommendations_version || 1;
+        recsStatus.textContent = recsState === 'done'
+          ? `✓ Manuscript v${v} accepted. The run is complete.`
+          : (data.recommendations_unchanged
+              ? `⚠ Manuscript v${v} is identical to v${v - 1}; the instructions were not applied. Return it again or accept it as it stands.`
+              : `Manuscript v${v} is ready for review: accept it or return it for revision.`);
+        if (v !== lastRecsVersion) {
+          renderRecommendations(data.recommendations_output);
+          lastRecsVersion = v;
+        }
+        if (recsState !== lastRecsState) renderProvenanceSummary();
+        if (data.recommendations_output_path) {
+          document.getElementById('recs-saved-path').textContent = data.recommendations_output_path;
+          document.getElementById('recs-saved-line').style.display = '';
+        }
+      } else if (data.recommendations_phase_state === 'error') {
+        recsStatus.innerHTML = '<span class="error-text">The Recommendations agent failed; see the live log.</span>';
+      }
+      lastRecsState = data.recommendations_phase_state;
+    }
+
+    if (data.state === 'error') {
+      polling = false;
+      document.getElementById('error-panel').style.display = '';
+      document.getElementById('error-msg').textContent = data.error || 'Unknown error';
+    }
+  } catch (e) {
+    console.error(e);
+  }
+  if (polling) setTimeout(poll, 1500);
+}
+
+async function submitHumanAnswer() {
+  const ans = document.getElementById('human-answer').value.trim();
+  if (!ans) {
+    document.getElementById('human-feedback').textContent = 'Enter an answer before submitting.';
+    return;
+  }
+  const r = await fetch(`/run/${RUN_ID}/human_answer`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({answer: ans}),
+  });
+  const data = await r.json();
+  if (data.ok) {
+    document.getElementById('human-answer').value = '';
+    document.getElementById('human-feedback').textContent = '✓ Answer recorded. The run is resuming.';
+  } else {
+    document.getElementById('human-feedback').textContent = data.error || 'The answer could not be submitted.';
+  }
+}
+
+poll();
+</script>
+{% endblock %}
